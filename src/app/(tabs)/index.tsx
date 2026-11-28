@@ -95,10 +95,17 @@ export default function DashboardScreen(): React.JSX.Element {
       </View>
 
       <View style={styles.shortcutGrid}>
-        {role === 'asisten' ? (
+        {role === 'aslab' ? (
+          <>
+            <Shortcut theme={tema} label="Dashboard Lab" icon="grid-outline" onPress={() => router.push('/dashboard-aslab')} primary />
+            <Shortcut theme={tema} label="Kelola Lab" icon="business-outline" onPress={() => router.push('/lokasi-lab')} />
+            <Shortcut theme={tema} label="Bulk Insert" icon="cloud-upload-outline" onPress={() => router.push('/bulk-insert')} />
+            <Shortcut theme={tema} label="Transfer Lab" icon="swap-horizontal-outline" onPress={() => router.push('/transfer-lab')} />
+            <Shortcut theme={tema} label="Peta Lab" icon="map-outline" onPress={() => router.push('/peta-lab')} />
+          </>
+        ) : role === 'asisten' ? (
           <>
             <Shortcut theme={tema} label="Kelola Sesi" icon="calendar-outline" onPress={() => router.push('/sesi')} primary />
-            <Shortcut theme={tema} label="Kelola Lab" icon="business-outline" onPress={() => router.push('/lokasi-lab')} />
             <Shortcut theme={tema} label="Review Izin" icon="document-text-outline" onPress={() => router.push('/review-izin')} />
             <Shortcut theme={tema} label="Peta Lab" icon="map-outline" onPress={() => router.push('/peta-lab')} />
           </>
@@ -108,6 +115,8 @@ export default function DashboardScreen(): React.JSX.Element {
             <Shortcut theme={tema} label="Ajukan Izin" icon="document-text-outline" onPress={() => router.push('/pengajuan-izin')} />
             <Shortcut theme={tema} label="Status Izin" icon="time-outline" onPress={() => router.push('/status-izin')} />
             <Shortcut theme={tema} label="Peta Lab" icon="map-outline" onPress={() => router.push('/peta-lab')} />
+            <Shortcut theme={tema} label="Tagihan Denda" icon="receipt-outline" onPress={() => router.push('/tagihan-denda')} />
+            <Shortcut theme={tema} label="Riwayat Pembayaran" icon="wallet-outline" onPress={() => router.push('/riwayat-pembayaran')} />
           </>
         )}
       </View>
