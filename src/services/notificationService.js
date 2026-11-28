@@ -230,3 +230,122 @@ export const notifyLeaveDecision = async ({ studentId, decision, namaPraktikum =
     return { success: false, message: error.message || 'Gagal mengirim notifikasi izin.' };
   }
 };
+
+/**
+ * Notifikasi ketika tagihan denda baru dibuat.
+ */
+export const notifyFineCreated = async ({
+  sessionName = 'Praktikum',
+  amount = 0,
+  fineId,
+}) => {
+  try {
+    const formattedAmount = new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(Number(amount) || 0);
+
+    await sendLocalNotification({
+      title: 'Tagihan Denda Baru',
+      body: `Tagihan denda ${sessionName} sebesar ${formattedAmount} telah diterbitkan.`,
+      data: {
+        type: 'fine_created',
+        fineId,
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Notifikasi tagihan denda berhasil dikirim.',
+    };
+  } catch (error) {
+    console.error('Error notifyFineCreated:', error);
+    return {
+      success: false,
+      message: error.message || 'Gagal mengirim notifikasi tagihan.',
+    };
+  }
+};
+
+/**
+ * Notifikasi ketika pembayaran denda berhasil.
+ */
+export const notifyPaymentSuccess = async ({
+  sessionName = 'Praktikum',
+  amount = 0,
+  externalId,
+}) => {
+  try {
+    const formattedAmount = new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(Number(amount) || 0);
+
+    await sendLocalNotification({
+      title: 'Pembayaran Denda Berhasil',
+      body: `Pembayaran denda ${sessionName} sebesar ${formattedAmount} berhasil dikonfirmasi.`,
+      data: {
+        type: 'payment_success',
+        externalId,
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Notifikasi pembayaran berhasil dikirim.',
+    };
+  } catch (error) {
+    console.error('Error notifyPaymentSuccess:', error);
+    return {
+      success: false,
+      message: error.message || 'Gagal mengirim notifikasi pembayaran.',
+    };
+  }
+};
+
+/**
+ * Notifikasi ketika pembayaran tertunda atau gagal.
+ */
+export const notifyPaymentFailedOrPending = async ({
+  sessionName = 'Praktikum',
+  amount = 0,
+  status = 'pending',
+  externalId,
+}) => {
+  try {
+    const formattedAmount = new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(Number(amount) || 0);
+
+    const isPending = status === 'pending';
+
+    await sendLocalNotification({
+      title: isPending
+        ? 'Pembayaran Menunggu Konfirmasi'
+        : 'Pembayaran Denda Gagal',
+      body: isPending
+        ? `Pembayaran denda ${sessionName} sebesar ${formattedAmount} masih menunggu konfirmasi.`
+        : `Pembayaran denda ${sessionName} sebesar ${formattedAmount} gagal. Silakan coba kembali.`,
+      data: {
+        type: isPending ? 'payment_pending' : 'payment_failed',
+        externalId,
+        status,
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Notifikasi status pembayaran berhasil dikirim.',
+    };
+  } catch (error) {
+    console.error('Error notifyPaymentFailedOrPending:', error);
+    return {
+      success: false,
+      message: error.message || 'Gagal mengirim notifikasi pembayaran.',
+    };
+  }
+};
