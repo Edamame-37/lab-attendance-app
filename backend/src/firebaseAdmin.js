@@ -2,8 +2,20 @@ const admin = require('firebase-admin');
 
 // Inisialisasi Firebase Admin SDK.
 if (!admin.apps.length) {
+  let credential;
+
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    const serviceAccount = JSON.parse(
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+    );
+
+    credential = admin.credential.cert(serviceAccount);
+  } else {
+    credential = admin.credential.applicationDefault();
+  }
+
   admin.initializeApp({
-    credential: admin.credential.applicationDefault(),
+    credential,
     projectId: process.env.FIREBASE_PROJECT_ID,
   });
 }
