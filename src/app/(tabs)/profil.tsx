@@ -47,7 +47,7 @@ export default function ProfileScreen(): React.JSX.Element {
         <Text style={[styles.identifier, { color: tema.accent }]}>{userProfile?.nomorInduk || '-'}</Text>
         <Text style={[styles.meta, { color: tema.textSecondary }]}>{user?.email || userProfile?.email || '-'}</Text>
         <Text style={[styles.meta, { color: tema.textSecondary }]}>
-          {role === 'asisten' ? 'Asisten Laboratorium' : `Praktikan${userProfile?.kelas ? ` · ${userProfile.kelas}` : ''}`}
+          {role === 'aslab' ? 'Asisten Laboratorium (Aslab)' : role === 'asisten' ? 'Asisten Praktikum (Asprak)' : `Praktikan${userProfile?.kelas ? ` · ${userProfile.kelas}` : ''}`}
         </Text>
         <Text style={[styles.accountStatus, { color: '#059669' }]}>AKUN AKTIF</Text>
       </View>
@@ -66,14 +66,47 @@ export default function ProfileScreen(): React.JSX.Element {
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
                 >
-                  <Ionicons name={availableRole === 'asisten' ? 'shield-checkmark-outline' : 'school-outline'} size={20} color={tema.accent} />
+                  <Ionicons name={availableRole === 'aslab' ? 'shield-checkmark-outline' : availableRole === 'asisten' ? 'clipboard-outline' : 'school-outline'} size={20} color={tema.accent}/>
                   <Text style={[styles.rowText, { color: tema.textPrimary }]}>
-                    {availableRole === 'asisten' ? 'Asisten Laboratorium' : 'Praktikan'}
+                    {availableRole === 'aslab' ? 'Asisten Laboratorium (Aslab)' : availableRole === 'asisten' ? 'Asisten Praktikum (Asprak)' : 'Praktikan'}
                   </Text>
                   {selected ? <Ionicons name="checkmark-circle" size={20} color={tema.accent} /> : null}
                 </TouchableOpacity>
               );
             })}
+          </View>
+        </View>
+      ) : null}
+
+      {role === 'praktikan' ? (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>
+            Pembayaran
+          </Text>
+          <View style={[styles.card, { backgroundColor: tema.surface, borderColor: tema.border }]}>
+            <TouchableOpacity
+              style={styles.settingRow}
+              onPress={() => router.push('/tagihan-denda')}
+              accessibilityRole="button"
+            >
+              <Ionicons name="receipt-outline" size={20} color={tema.accent} />
+              <Text style={[styles.rowText, { color: tema.textPrimary }]}>
+                Tagihan Denda
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={tema.textSecondary} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.settingRow}
+              onPress={() => router.push('/riwayat-pembayaran')}
+              accessibilityRole="button"
+            >
+              <Ionicons name="time-outline" size={20} color={tema.accent} />
+              <Text style={[styles.rowText, { color: tema.textPrimary }]}>
+                Riwayat Pembayaran
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={tema.textSecondary} />
+            </TouchableOpacity>
           </View>
         </View>
       ) : null}

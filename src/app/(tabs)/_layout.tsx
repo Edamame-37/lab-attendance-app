@@ -1,14 +1,3 @@
-/**
- * @file src/app/(tabs)/_layout.tsx
- * @description Layout untuk Bottom Tab Navigator pada Expo Router dengan dukungan tema dinamis.
- *
- * Menerapkan desain 100% identik dengan trydesign.html:
- * - Tinggi tab bar 60px dan pemusatan viewport mobile (maxWidth: 420px) pada web desktop.
- * - Indikator dot merah bulat 7px (tab-dot-badge) pada tab Presensi saat sesi dibuka.
- * - Ikon navigasi otentik: Jadwal (calendar), Presensi (checkbox), Rekap (stats-chart), Profil (person).
- * Referensi: https://docs.expo.dev/tutorial/add-navigation/
- */
-
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -46,7 +35,6 @@ export default function TabLayout(): React.JSX.Element {
         },
       }}
     >
-      {/* Tab 1: Jadwal */}
       <Tabs.Screen
         name="index"
         options={{
@@ -55,7 +43,7 @@ export default function TabLayout(): React.JSX.Element {
             <Ionicons
               name={focused ? 'calendar' : 'calendar-outline'}
               size={20}
-              color={color as string}
+              color={String(color ?? '#64748b')}gi
             />
           ),
         }}
@@ -67,14 +55,17 @@ export default function TabLayout(): React.JSX.Element {
           options={{
             title: 'Presensi',
             tabBarIcon: ({ color, focused }) => (
-              <Ionicons name={focused ? 'checkbox' : 'checkbox-outline'} size={20} color={color as string} />
+              <Ionicons
+                name={focused ? 'checkbox' : 'checkbox-outline'}
+                size={20}
+                color={String(color ?? '#64748b')}gi
+              />
             ),
           }}
         />
       </Tabs.Protected>
 
-      {/* Tab 3: Rekapitulasi */}
-      <Tabs.Protected guard={role === 'asisten'}>
+      <Tabs.Protected guard={role === 'asisten' || role === 'aslab'}>
         <Tabs.Screen
           name="rekap"
           options={{
@@ -83,14 +74,13 @@ export default function TabLayout(): React.JSX.Element {
               <Ionicons
                 name={focused ? 'stats-chart' : 'stats-chart-outline'}
                 size={20}
-                color={color as string}
+                color={String(color ?? '#64748b')}gi
               />
             ),
           }}
         />
       </Tabs.Protected>
 
-      {/* Tab 4: Profil */}
       <Tabs.Screen
         name="profil"
         options={{
@@ -99,7 +89,7 @@ export default function TabLayout(): React.JSX.Element {
             <Ionicons
               name={focused ? 'person' : 'person-outline'}
               size={20}
-              color={color as string}
+              color={String(color ?? '#64748b')}gi
             />
           ),
         }}
