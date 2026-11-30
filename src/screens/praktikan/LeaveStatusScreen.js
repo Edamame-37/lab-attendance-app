@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import {
   View,
@@ -8,6 +9,7 @@ import {
 } from 'react-native';
 
 import { useAuth } from '../../context/AuthContext';
+import { useApp } from '../../context/AppContext';
 import { subscribeStudentLeaveRequests } from '../../services/permissionService';
 import { AIBadge } from '../../components/common/AIBadge';
 
@@ -36,6 +38,7 @@ const getStatusBadge = (status) => {
 
 export const LeaveStatusScreen = () => {
   const { user } = useAuth();
+  const { tema } = useApp();
 
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(Boolean(user?.uid));
@@ -64,9 +67,18 @@ export const LeaveStatusScreen = () => {
     const statusStyle = getStatusBadge(item.status);
 
     return (
-      <View style={styles.card}>
+      <View style={[
+        styles.card,
+        {
+          backgroundColor: tema.surface,
+          borderColor: tema.border,
+        },
+      ]}>
         <View style={styles.rowBetween}>
-          <Text style={styles.sessionTitle}>
+          <Text style={[
+            styles.sessionTitle,
+            { color: tema.textPrimary },
+          ]}>
             {item.sessionName || 'Sesi Praktikum'}
           </Text>
 
@@ -82,8 +94,17 @@ export const LeaveStatusScreen = () => {
           </View>
         </View>
 
-        <Text style={styles.sectionLabel}>Alasan izin</Text>
-        <Text style={styles.reasonText}>
+        <Text style={[
+          styles.sectionLabel,
+          { color: tema.textSecondary },
+        ]}>
+          Alasan izin
+        </Text>
+
+        <Text style={[
+          styles.reasonText,
+          { color: tema.textSecondary },
+        ]}>
           {item.reason || '-'}
         </Text>
 
@@ -97,7 +118,10 @@ export const LeaveStatusScreen = () => {
             Pengajuan sedang menunggu verifikasi Asisten.
           </Text>
         ) : (
-          <Text style={styles.reviewerInfo}>
+          <Text style={[
+            styles.reviewerInfo,
+            { color: tema.statusHadir },
+          ]}>
             Diputuskan oleh: {item.reviewedBy || '-'}
           </Text>
         )}
@@ -107,23 +131,42 @@ export const LeaveStatusScreen = () => {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563EB" />
-        <Text style={styles.loadingText}>Memuat riwayat izin...</Text>
+      <View style={[
+        styles.center,
+        { backgroundColor: tema.canvas },
+      ]}>
+        <ActivityIndicator size="large" color={tema.accent} />
+        <Text style={[
+          styles.loadingText,
+          { color: tema.textSecondary },
+        ]}>
+          Memuat riwayat izin...
+        </Text>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Status Pengajuan Izin Saya</Text>
+    <View style={[
+      styles.container,
+      { backgroundColor: tema.canvas },
+    ]}>
+      <Text style={[
+        styles.title,
+        { color: tema.textPrimary },
+      ]}>
+        Status Pengajuan Izin Saya
+      </Text>
 
       <FlatList
         data={requests}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         ListEmptyComponent={
-          <Text style={styles.emptyText}>
+          <Text style={[
+            styles.emptyText,
+            { color: tema.textMuted },
+          ]}>
             Belum ada riwayat pengajuan izin.
           </Text>
         }
@@ -136,7 +179,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     padding: 16,
-    backgroundColor: '#F9FAFB',
   },
   center: {
     flex: 1,
@@ -148,20 +190,16 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     marginBottom: 12,
-    color: '#111827',
   },
   loadingText: {
     marginTop: 8,
-    color: '#6B7280',
     fontSize: 13,
   },
   card: {
-    backgroundColor: '#FFFFFF',
     padding: 16,
     borderRadius: 8,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
   },
   rowBetween: {
     flexDirection: 'row',
@@ -172,7 +210,6 @@ const styles = StyleSheet.create({
   sessionTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#1F2937',
     flex: 1,
     marginRight: 8,
   },
@@ -188,12 +225,10 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#6B7280',
     marginBottom: 5,
   },
   reasonText: {
     fontSize: 14,
-    color: '#4B5563',
     marginBottom: 6,
   },
   pendingInfo: {
@@ -203,12 +238,11 @@ const styles = StyleSheet.create({
   },
   reviewerInfo: {
     fontSize: 12,
-    color: '#059669',
     marginTop: 8,
   },
   emptyText: {
     textAlign: 'center',
-    color: '#9CA3AF',
     marginTop: 30,
+    fontSize: 14,
   },
 });

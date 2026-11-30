@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import {
   View,
@@ -10,6 +11,7 @@ import {
 } from 'react-native';
 
 import { useAuth } from '../../context/AuthContext';
+import { useApp } from '../../context/AppContext';
 import {
   subscribeAllLeaveRequests,
   reviewLeaveRequest,
@@ -41,6 +43,7 @@ const getStatusLabel = (status) => {
 
 export const LeaveReviewScreen = () => {
   const { user, userProfile } = useAuth();
+  const { tema } = useApp();
 
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -67,7 +70,7 @@ export const LeaveReviewScreen = () => {
   const handleReview = (requestId, decision) => {
     const isApprove = decision === 'approved';
     const message = isApprove
-      ? 'Apakah kamu yakin ingin MENYETUJUI pengajuan izin ini?\n\nKebijakan: Pengajuan yang disetujui berstatus "Tidak Hadir dengan Izin (Excused Absence)". Praktikan dibebaskan dari denda keterlambatan dan status kehadiran TIDAK diubah menjadi hadir.'
+      ? 'Apakah kamu yakin ingin MENYETUJUI pengajuan izin ini?\n\nPengajuan yang disetujui berstatus Tidak Hadir dengan Izin (Excused Absence). Praktikan dibebaskan dari denda keterlambatan dan status kehadiran tidak diubah menjadi hadir.'
       : 'Apakah kamu yakin ingin MENOLAK pengajuan izin ini?';
 
     Alert.alert(
@@ -115,13 +118,26 @@ export const LeaveReviewScreen = () => {
     const isProcessing = processingId === item.id;
 
     return (
-      <View style={styles.card}>
+      <View style={[
+        styles.card,
+        {
+          backgroundColor: tema.surface,
+          borderColor: tema.border,
+        },
+      ]}>
         <View style={styles.headerRow}>
           <View style={styles.studentInfo}>
-            <Text style={styles.studentName}>
+            <Text style={[
+              styles.studentName,
+              { color: tema.textPrimary },
+            ]}>
               {item.studentName || 'Nama tidak tersedia'}
             </Text>
-            <Text style={styles.studentNim}>
+
+            <Text style={[
+              styles.studentNim,
+              { color: tema.textSecondary },
+            ]}>
               NIM: {item.studentNim || '-'}
             </Text>
           </View>
@@ -138,12 +154,27 @@ export const LeaveReviewScreen = () => {
           </Text>
         </View>
 
-        <Text style={styles.sessionInfo}>
+        <Text style={[
+          styles.sessionInfo,
+          { color: tema.textPrimary },
+        ]}>
           Sesi: {item.sessionName || '-'}
         </Text>
 
-        <Text style={styles.sectionLabel}>Alasan izin</Text>
-        <Text style={styles.reasonBox}>
+        <Text style={[
+          styles.sectionLabel,
+          { color: tema.textSecondary },
+        ]}>
+          Alasan izin
+        </Text>
+
+        <Text style={[
+          styles.reasonBox,
+          {
+            color: tema.textPrimary,
+            backgroundColor: tema.surfaceRaised,
+          },
+        ]}>
           {item.reason || 'Alasan tidak tersedia'}
         </Text>
 
@@ -153,9 +184,12 @@ export const LeaveReviewScreen = () => {
         />
 
         {isPending ? (
-          <View style={styles.actionRow}>
+          <View style={[
+            styles.actionRow,
+            { borderTopColor: tema.border },
+          ]}>
             {isProcessing ? (
-              <ActivityIndicator size="small" color="#2563EB" />
+              <ActivityIndicator size="small" color={tema.accent} />
             ) : (
               <>
                 <TouchableOpacity
@@ -166,7 +200,10 @@ export const LeaveReviewScreen = () => {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.actionBtn, styles.approveBtn]}
+                  style={[
+                    styles.actionBtn,
+                    { backgroundColor: tema.accent },
+                  ]}
                   onPress={() => handleReview(item.id, 'approved')}
                 >
                   <Text style={styles.approveBtnText}>Setujui</Text>
@@ -175,18 +212,29 @@ export const LeaveReviewScreen = () => {
             )}
           </View>
         ) : (
-          <View style={styles.reviewInfo}>
+          <View style={[
+            styles.reviewInfo,
+            { borderTopColor: tema.border },
+          ]}>
             {item.status === 'approved' ? (
               <View style={styles.excusedBadge}>
                 <Text style={styles.excusedText}>
-                  Tidak Hadir dengan Izin (Excused Absence) — Bebas denda keterlambatan & tidak mengubah kehadiran menjadi hadir.
+                  Tidak Hadir dengan Izin (Excused Absence) — Bebas denda keterlambatan dan tidak mengubah kehadiran menjadi hadir.
                 </Text>
               </View>
             ) : null}
-            <Text style={styles.reviewInfoText}>
+
+            <Text style={[
+              styles.reviewInfoText,
+              { color: tema.textSecondary },
+            ]}>
               Diputuskan oleh: {item.reviewedBy || '-'}
             </Text>
-            <Text style={styles.reviewInfoText}>
+
+            <Text style={[
+              styles.reviewInfoText,
+              { color: tema.textSecondary },
+            ]}>
               Waktu keputusan: {formatDate(item.reviewedAt)}
             </Text>
           </View>
@@ -197,9 +245,15 @@ export const LeaveReviewScreen = () => {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563EB" />
-        <Text style={styles.loadingText}>
+      <View style={[
+        styles.center,
+        { backgroundColor: tema.canvas },
+      ]}>
+        <ActivityIndicator size="large" color={tema.accent} />
+        <Text style={[
+          styles.loadingText,
+          { color: tema.textSecondary },
+        ]}>
           Memuat daftar pengajuan izin...
         </Text>
       </View>
@@ -207,8 +261,14 @@ export const LeaveReviewScreen = () => {
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.headerTitle}>
+    <View style={[
+      styles.container,
+      { backgroundColor: tema.canvas },
+    ]}>
+      <Text style={[
+        styles.headerTitle,
+        { color: tema.textPrimary },
+      ]}>
         Pemeriksaan Izin Praktikan
       </Text>
 
@@ -222,7 +282,10 @@ export const LeaveReviewScreen = () => {
         renderItem={renderItem}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
+            <Text style={[
+              styles.emptyText,
+              { color: tema.textMuted },
+            ]}>
               Belum ada pengajuan izin yang masuk.
             </Text>
           </View>
@@ -236,7 +299,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     padding: 16,
-    backgroundColor: '#F9FAFB',
   },
   center: {
     flex: 1,
@@ -245,13 +307,11 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 8,
-    color: '#6B7280',
     fontSize: 13,
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#111827',
     marginBottom: 12,
   },
   errorText: {
@@ -263,17 +323,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   emptyText: {
-    color: '#9CA3AF',
     fontSize: 14,
     textAlign: 'center',
   },
   card: {
-    backgroundColor: '#FFFFFF',
     padding: 16,
     borderRadius: 8,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
   },
   headerRow: {
     flexDirection: 'row',
@@ -288,11 +345,9 @@ const styles = StyleSheet.create({
   studentName: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
   },
   studentNim: {
     fontSize: 12,
-    color: '#6B7280',
     marginTop: 3,
   },
   statusLabel: {
@@ -311,20 +366,16 @@ const styles = StyleSheet.create({
   sessionInfo: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#374151',
     marginTop: 4,
   },
   sectionLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#6B7280',
     marginTop: 12,
     marginBottom: 5,
   },
   reasonBox: {
     fontSize: 14,
-    color: '#4B5563',
-    backgroundColor: '#F3F4F6',
     padding: 10,
     borderRadius: 6,
   },
@@ -335,7 +386,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
   },
   actionBtn: {
     paddingVertical: 9,
@@ -345,9 +395,6 @@ const styles = StyleSheet.create({
   },
   rejectBtn: {
     backgroundColor: '#FEE2E2',
-  },
-  approveBtn: {
-    backgroundColor: '#2563EB',
   },
   rejectBtnText: {
     color: '#DC2626',
@@ -363,11 +410,9 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
   },
   reviewInfoText: {
     fontSize: 12,
-    color: '#6B7280',
     marginTop: 3,
   },
   excusedBadge: {

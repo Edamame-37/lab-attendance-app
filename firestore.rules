@@ -608,10 +608,18 @@ service cloud.firestore {
     }
 
     match /leave_requests/{requestId} {
-      allow read: if isActiveUser() && (
-        resource.data.studentId == request.auth.uid ||
-        isAsisten()
-      );
+      allow get: if isActiveUser() && (
+      isAsisten() ||
+      (isPraktikan() &&
+        requestId.matches('.*_' + request.auth.uid + '$')) ||
+      resource.data.studentId == request.auth.uid
+    );
+
+    allow list: if isActiveUser() && (
+      isAsisten() ||
+      (isPraktikan() &&
+        resource.data.studentId == request.auth.uid)
+    );
 
       allow create: if isPraktikan() && validLeaveCreate(requestId);
 

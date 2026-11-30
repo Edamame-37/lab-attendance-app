@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from 'react';
 import {
   View,
@@ -19,6 +18,7 @@ import { analyzeSentiment } from '../../services/aiService';
 export const LeaveRequestScreen = ({ navigation, route }) => {
   const { user, userProfile } = useAuth();
   const requestedSessionId = route?.params?.session?.id || '';
+  const userClass = userProfile?.kelas || '';
 
   const [sessions, setSessions] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(
@@ -28,27 +28,49 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Mengambil daftar sesi praktikum secara real-time
+  // Mengambil sesi yang dibuka dan sesuai dengan kelas Praktikan.
   useEffect(() => {
+    if (!userClass) {
+      setSessions([]);
+      setSelectedSessionId('');
+      setLoadingSessions(false);
+      return undefined;
+    }
+
+    setLoadingSessions(true);
+
     const unsubscribe = subscribeToSessions(
       (data) => {
         const activeSessions = data.filter(
           (item) =>
-            item.status === 'open' ||
-            item.statusSesi === 'DIBUKA'
+            (item.status === 'open' ||
+              item.statusSesi === 'DIBUKA') &&
+            item.kelas === userClass
         );
 
         setSessions(activeSessions);
-        setLoadingSessions(false);
 
-        if (
-          requestedSessionId &&
-          activeSessions.some(
-            (item) => item.id === requestedSessionId
-          )
-        ) {
-          setSelectedSessionId(requestedSessionId);
-        }
+        setSelectedSessionId((currentId) => {
+          if (
+            requestedSessionId &&
+            activeSessions.some(
+              (item) => item.id === requestedSessionId
+            )
+          ) {
+            return requestedSessionId;
+          }
+
+          if (
+            currentId &&
+            activeSessions.some((item) => item.id === currentId)
+          ) {
+            return currentId;
+          }
+
+          return '';
+        });
+
+        setLoadingSessions(false);
       },
       (error) => {
         console.error('Gagal mengambil sesi:', error);
@@ -62,14 +84,14 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
     );
 
     return () => unsubscribe();
-  }, [requestedSessionId]);
+  }, [requestedSessionId, userClass]);
 
-  // Mencari sesi yang dipilih
+  // Mencari sesi yang dipilih.
   const selectedSession = sessions.find(
     (item) => item.id === selectedSessionId
   );
 
-  // Mengirim pengajuan izin dan menganalisis sentimen
+  // Mengirim pengajuan izin dan menganalisis alasan.
   const handleSubmit = async () => {
     const trimmedReason = reason.trim();
 
@@ -81,10 +103,18 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
       return;
     }
 
+    if (!userClass) {
+      Alert.alert(
+        'Kelas Tidak Tersedia',
+        'Data kelas pada profil Praktikan belum tersedia.'
+      );
+      return;
+    }
+
     if (!selectedSession) {
       Alert.alert(
         'Sesi Belum Dipilih',
-        'Pilih sesi praktikum terlebih dahulu.'
+        'Pilih sesi praktikum yang sesuai dengan kelasmu.'
       );
       return;
     }
@@ -97,10 +127,18 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
       return;
     }
 
+    if (trimmedReason.length > 1000) {
+      Alert.alert(
+        'Input Tidak Valid',
+        'Alasan izin maksimal 1.000 karakter.'
+      );
+      return;
+    }
+
     setSubmitting(true);
 
     try {
-      // Analisis sentimen menggunakan model AI EDOM lokal
+      // Analisis sentimen menggunakan model AI EDOM lokal.
       let aiResult;
 
       try {
@@ -108,9 +146,12 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
 
         console.log('[AI EDOM] Hasil analisis:', aiResult);
       } catch (aiError) {
-        console.error('[AI EDOM] Gagal menganalisis:', aiError);
+        console.error(
+          '[AI EDOM] Gagal menganalisis:',
+          aiError
+        );
 
-        // Pengajuan tetap dapat dilakukan jika analisis gagal
+        // Pengajuan tetap dapat dilakukan jika analisis gagal.
         aiResult = {
           category: null,
           status: 'analysis_error',
@@ -119,7 +160,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
         };
       }
 
-      // Menyimpan pengajuan beserta hasil analisis AI
+      // AI hanya memberikan hasil analisis, bukan keputusan izin.
       await submitLeaveRequest({
         studentId: user.uid,
         studentName: userProfile.nama,
@@ -131,8 +172,6 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           selectedSession.name ||
           'Sesi Praktikum',
         reason: trimmedReason,
-
-        // Data hasil klasifikasi EDOM
         aiCategory: aiResult.category || null,
         aiStatus: aiResult.status || 'unknown',
         aiExperimental: aiResult.experimental ?? true,
@@ -180,7 +219,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           <ActivityIndicator color="#2563EB" />
         ) : sessions.length === 0 ? (
           <Text style={styles.helperText}>
-            Belum ada sesi praktikum yang dibuka.
+            Belum ada sesi praktikum yang dibuka untuk kelasmu.
           </Text>
         ) : (
           sessions.map((item) => {
@@ -231,6 +270,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           placeholder="Tuliskan alasan izin secara jelas..."
           multiline
           numberOfLines={5}
+          maxLength={1000}
           value={reason}
           onChangeText={setReason}
           editable={!submitting}
@@ -238,7 +278,12 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
         />
 
         <Text style={styles.helperText}>
-          Minimal 10 karakter. Pengajuan akan menunggu verifikasi Asisten.
+          Minimal 10 dan maksimal 1.000 karakter.
+          Pengajuan akan menunggu verifikasi Asisten.
+        </Text>
+
+        <Text style={styles.characterCount}>
+          {reason.length}/1000 karakter
         </Text>
       </View>
 
@@ -246,12 +291,19 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
       <TouchableOpacity
         style={[
           styles.submitBtn,
-          (submitting || loadingSessions || sessions.length === 0) &&
-            styles.submitBtnDisabled,
+          (
+            submitting ||
+            loadingSessions ||
+            sessions.length === 0 ||
+            !selectedSession
+          ) && styles.submitBtnDisabled,
         ]}
         onPress={handleSubmit}
         disabled={
-          submitting || loadingSessions || sessions.length === 0
+          submitting ||
+          loadingSessions ||
+          sessions.length === 0 ||
+          !selectedSession
         }
       >
         {submitting ? (
@@ -334,6 +386,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#9CA3AF',
     marginTop: 8,
+  },
+  characterCount: {
+    fontSize: 11,
+    color: '#6B7280',
+    textAlign: 'right',
+    marginTop: 4,
   },
   submitBtn: {
     backgroundColor: '#2563EB',
