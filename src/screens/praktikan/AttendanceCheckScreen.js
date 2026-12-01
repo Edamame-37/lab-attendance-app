@@ -248,13 +248,16 @@ export default function AttendanceCheckScreen() {
   const disabledReason = useMemo(() => {
     if (!selectedSession) return 'Pilih sesi praktikum terlebih dahulu.';
     if (!isSessionOpen) return 'Sesi belum dibuka atau sudah ditutup.';
+    if (!isClassMatched) {
+      return `Sesi ini khusus kelas ${sessionClass}, sedangkan kelas akun Anda adalah ${studentClass}.`;
+    }
     if (!selectedSession.labId || !lab) return 'Lokasi laboratorium belum dikonfigurasi.';
     if (lab.isActive === false) return 'Laboratorium untuk sesi ini sedang nonaktif.';
     if (isAlreadyAttended) return 'Anda sudah melakukan presensi pada sesi ini.';
     if (!deviceLocation) return 'Perbarui lokasi perangkat sebelum melakukan presensi.';
     if (!isInsideRadius) return 'Perangkat berada di luar radius laboratorium.';
     return '';
-  }, [selectedSession, isSessionOpen, lab, isAlreadyAttended, deviceLocation, isInsideRadius]);
+  }, [selectedSession, isSessionOpen, isClassMatched, sessionClass, studentClass, lab, isAlreadyAttended, deviceLocation, isInsideRadius]);
 
   return (
     <ScreenContainer showHeader={false}>
@@ -318,6 +321,13 @@ export default function AttendanceCheckScreen() {
           <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Status sesi</Text>
             <BadgeStatus status={selectedSessionStatus} size="sm" />
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Kelas sesi</Text>
+            <Text style={[styles.infoValue, { color: isClassMatched ? tema.textPrimary : '#DC2626' }]}>
+              {sessionClass || '-'}
+              {!isClassMatched && studentClass ? ` (Kelas Anda: ${studentClass})` : ''}
+            </Text>
           </View>
           <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Laboratorium</Text>

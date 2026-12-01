@@ -19,14 +19,12 @@ type Payment = {
 
 export default function RiwayatPembayaranRoute() {
   const [payments, setPayments] = useState<Payment[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(getAuth().currentUser));
 
   useEffect(() => {
     const currentUser = getAuth().currentUser;
 
     if (!currentUser) {
-      setPayments([]);
-      setLoading(false);
       return;
     }
 

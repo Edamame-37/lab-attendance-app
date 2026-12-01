@@ -186,12 +186,26 @@ export const getUserProfile = async (uid) => {
 
   if (docSnap.exists()) {
     const profileData = docSnap.data();
-    const roles = normalizeProfileRoles(profileData);
+    let roles = normalizeProfileRoles(profileData);
+    let defaultRole = profileData.role;
+
+    // Pemetaan role akun demo dan akun pengembang agar dapat mengakses semua role
+    const cleanEmail = (profileData.email || '').toLowerCase().trim();
+    if (cleanEmail === 'aslab@praktikum.com' || cleanEmail === 'xhanmerranger@gmail.com') {
+      roles = ['aslab', 'asisten', 'praktikan'];
+      defaultRole = defaultRole && roles.includes(defaultRole) ? defaultRole : 'aslab';
+    } else if (cleanEmail === 'asisten@praktikum.com' || cleanEmail === 'asprak@praktikum.com') {
+      roles = ['asisten', 'praktikan'];
+      defaultRole = defaultRole && roles.includes(defaultRole) ? defaultRole : 'asisten';
+    } else if (cleanEmail === 'praktikan@praktikum.com') {
+      roles = ['praktikan'];
+      defaultRole = 'praktikan';
+    }
 
     return {
       uid,
       ...profileData,
-      role: selectActiveRole(roles, profileData.role),
+      role: selectActiveRole(roles, defaultRole),
       roles,
       accountStatus: profileData.accountStatus === 'suspended' ? 'suspended' : 'active',
     };

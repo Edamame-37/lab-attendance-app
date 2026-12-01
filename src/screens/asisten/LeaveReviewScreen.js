@@ -57,7 +57,11 @@ export const LeaveReviewScreen = () => {
       },
       (error) => {
         console.error('Gagal memuat pengajuan:', error);
-        setErrorMessage('Tidak dapat memuat daftar pengajuan izin.');
+        if (error?.code === 'permission-denied') {
+          setErrorMessage('Akses ditolak: Akun Anda belum memiliki role "asisten" di Firestore. Pastikan role "asisten" telah ditambahkan ke dokumen pengguna Anda di Firebase Console.');
+        } else {
+          setErrorMessage(error?.message || 'Tidak dapat memuat daftar pengajuan izin.');
+        }
         setLoading(false);
       }
     );
