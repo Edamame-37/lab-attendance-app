@@ -1,36 +1,82 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 
-export const AIBadge = ({ category, experimental }) => {
-  const schemes = {
-    positif: {
-      label: 'Positif',
-      bg: '#D1FAE5',
-      text: '#065F46',
-      border: '#6EE7B7',
-    },
-    netral: {
-      label: 'Netral',
-      bg: '#FEF3C7',
-      text: '#92400E',
-      border: '#FCD34D',
-    },
-    negatif: {
-      label: 'Negatif',
-      bg: '#FEE2E2',
-      text: '#991B1B',
-      border: '#FCA5A5',
-    },
-  };
+const CATEGORY_SCHEMES = {
+  sakit: {
+    prefix: 'Kategori AI',
+    label: 'Sakit',
+    bg: '#FEE2E2',
+    text: '#991B1B',
+    border: '#FCA5A5',
+  },
+  'keluarga / duka': {
+    prefix: 'Kategori AI',
+    label: 'Keluarga / Duka',
+    bg: '#E0E7FF',
+    text: '#3730A3',
+    border: '#A5B4FC',
+  },
+  'dispensasi / akademik': {
+    prefix: 'Kategori AI',
+    label: 'Dispensasi / Akademik',
+    bg: '#D1FAE5',
+    text: '#065F46',
+    border: '#6EE7B7',
+  },
+  'kendala transportasi / teknis': {
+    prefix: 'Kategori AI',
+    label: 'Kendala Transportasi / Teknis',
+    bg: '#E0F2FE',
+    text: '#075985',
+    border: '#7DD3FC',
+  },
+  'alasan kurang kuat': {
+    prefix: 'Kategori AI',
+    label: 'Alasan Kurang Kuat',
+    bg: '#FFEDD5',
+    text: '#9A3412',
+    border: '#FDBA74',
+  },
+  'perlu verifikasi manual': {
+    prefix: 'Kategori AI',
+    label: 'Perlu Verifikasi Manual',
+    bg: '#FEF3C7',
+    text: '#92400E',
+    border: '#FCD34D',
+  },
+  // Kompatibilitas mundur untuk dokumen lama berlabel sentimen EDOM
+  positif: {
+    prefix: 'Sentimen EDOM',
+    label: 'Positif',
+    bg: '#D1FAE5',
+    text: '#065F46',
+    border: '#6EE7B7',
+  },
+  netral: {
+    prefix: 'Sentimen EDOM',
+    label: 'Netral',
+    bg: '#FEF3C7',
+    text: '#92400E',
+    border: '#FCD34D',
+  },
+  negatif: {
+    prefix: 'Sentimen EDOM',
+    label: 'Negatif',
+    bg: '#FEE2E2',
+    text: '#991B1B',
+    border: '#FCA5A5',
+  },
+};
 
-  const normalized = category?.toLowerCase();
-  const scheme = schemes[normalized];
+export const AIBadge = ({ category, experimental }) => {
+  const normalized = category?.trim().toLowerCase();
+  const scheme = normalized ? CATEGORY_SCHEMES[normalized] : null;
 
   if (!category || !scheme) {
     return (
       <View style={[styles.badge, styles.fallback]}>
         <Text style={[styles.text, { color: '#92400E' }]}>
-          Sentimen EDOM: Perlu Verifikasi Manual
+          Kategori AI: Perlu Verifikasi Manual
           {experimental ? ' (Eksperimental)' : ''}
         </Text>
       </View>
@@ -48,7 +94,7 @@ export const AIBadge = ({ category, experimental }) => {
       ]}
     >
       <Text style={[styles.text, { color: scheme.text }]}>
-        Sentimen EDOM: {scheme.label}
+        {scheme.prefix}: {scheme.label}
         {experimental ? ' (Eksperimental)' : ''}
       </Text>
     </View>
