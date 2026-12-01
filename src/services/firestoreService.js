@@ -153,7 +153,10 @@ export const createSession = async (sessionData) => {
     return { success: true, id: docRef.id, message: 'Sesi praktikum berhasil dibuat' };
   } catch (error) {
     console.error('Error createSession:', error);
-    return { success: false, message: error.message };
+    const friendlyMessage = error?.code === 'permission-denied'
+      ? 'Akses ditolak (Missing or insufficient permissions). Akun Anda belum memiliki hak akses "asisten" pada dokumen users di Cloud Firestore. Pastikan role "asisten" telah ditambahkan di Firebase Console.'
+      : error.message || 'Gagal membuat sesi praktikum.';
+    return { success: false, message: friendlyMessage };
   }
 };
 
@@ -212,7 +215,10 @@ export const updateSession = async (sessionId, updateData) => {
     return { success: true, message: 'Data sesi berhasil diperbarui' };
   } catch (error) {
     console.error('Error updateSession:', error);
-    return { success: false, message: error.message };
+    const friendlyMessage = error?.code === 'permission-denied'
+      ? 'Akses ditolak (Missing or insufficient permissions). Pastikan akun Anda memiliki hak asisten pada laboratorium ini, sesi dibuat oleh Anda (atau role aslab), dan sesi belum berstatus SELESAI.'
+      : error.message || 'Gagal memperbarui data sesi.';
+    return { success: false, message: friendlyMessage };
   }
 };
 
@@ -355,6 +361,15 @@ export const submitAttendance = async ({
       return {
         success: false,
         message: 'Presensi ditolak: Sesi praktikum saat ini belum dibuka atau sudah ditutup oleh asisten.',
+      };
+    }
+
+    const cleanStudentClass = String(studentClass || '').trim();
+    const cleanSessionClass = String(sessionData.kelas || '').trim();
+    if (cleanSessionClass && cleanStudentClass && cleanSessionClass !== cleanStudentClass) {
+      return {
+        success: false,
+        message: `Presensi ditolak: Kelas akun Anda (${cleanStudentClass}) tidak sesuai dengan kelas sesi (${cleanSessionClass}).`,
       };
     }
 
@@ -518,9 +533,12 @@ export const submitAttendance = async ({
     };
   } catch (error) {
     console.error('Error submitAttendance:', error);
+    const friendlyMessage = error?.code === 'permission-denied'
+      ? 'Akses ditolak (Missing or insufficient permissions). Pastikan akun Anda memiliki role "praktikan" aktif di Firestore, kelas akun sesuai kelas sesi, akurasi GPS <= 50 m, dan jam perangkat sinkron.'
+      : error.message || 'Gagal menyimpan presensi ke Firestore';
     return {
       success: false,
-      message: error.message || 'Gagal menyimpan presensi ke Firestore',
+      message: friendlyMessage,
     };
   }
 };

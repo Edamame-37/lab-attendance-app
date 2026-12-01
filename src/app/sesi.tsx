@@ -50,7 +50,7 @@ export default function SesiScreen(): React.JSX.Element {
   const [formKode, setFormKode] = useState<string>('PPK-2026');
   const [formNamaPraktikum, setFormNamaPraktikum] = useState<string>('');
   const [formTopik, setFormTopik] = useState<string>('');
-  const [formKelas, setFormKelas] = useState<string>('TI-3A');
+  const [formKelas, setFormKelas] = useState<string>('A');
   const [formRuangLab, setFormRuangLab] = useState<string>('Lab RPL 1');
   const [formLabId, setFormLabId] = useState<string>('');
   const [formHari, setFormHari] = useState<string>('Senin');
@@ -139,6 +139,13 @@ export default function SesiScreen(): React.JSX.Element {
 
   // Handler Buka Form Edit Sesi (SRS-FT-02)
   const onOpenEditModal = (sesi: any) => {
+    if (sesi.statusSesi === 'SELESAI') {
+      Alert.alert(
+        'Sesi Telah Selesai',
+        'Sesi praktikum yang sudah berstatus SELESAI telah dikunci dan tidak dapat diubah lagi.'
+      );
+      return;
+    }
     setTargetSessionToEdit(sesi);
     setFormKode(sesi.kodeMataKuliah || 'PPK-2026');
     setFormNamaPraktikum(sesi.namaPraktikum || '');
@@ -311,7 +318,7 @@ export default function SesiScreen(): React.JSX.Element {
                   setFormKode('PPK-2026');
                   setFormNamaPraktikum('');
                   setFormTopik('');
-                  setFormKelas('TI-3A');
+                  setFormKelas('A');
                   setFormRuangLab('Lab RPL 1');
                   setFormLabId(activeLabs[0]?.id || '');
                   setFormHari('Senin');
@@ -544,13 +551,17 @@ export default function SesiScreen(): React.JSX.Element {
                         )}
 
                         <TouchableOpacity
-                          style={[styles.btnActionSecondary, { borderColor: tema.border }]}
+                          style={[
+                            styles.btnActionSecondary,
+                            { borderColor: tema.border },
+                            sesi.statusSesi === 'SELESAI' && { opacity: 0.4 },
+                          ]}
                           onPress={() => onOpenEditModal(sesi)}
                           disabled={actionLoading}
                         >
                           <Ionicons name="create-outline" size={14} color={tema.textSecondary} />
                           <Text style={[styles.btnActionSecondaryText, { color: tema.textSecondary }]}>
-                            Ubah
+                            {sesi.statusSesi === 'SELESAI' ? 'Terkunci' : 'Ubah'}
                           </Text>
                         </TouchableOpacity>
 
@@ -657,7 +668,7 @@ export default function SesiScreen(): React.JSX.Element {
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <TextInput
                   style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Kelas (cth: TI-3A)"
+                  placeholder="Kelas (cth: A)"
                   placeholderTextColor={tema.textMuted}
                   value={formKelas}
                   onChangeText={setFormKelas}
