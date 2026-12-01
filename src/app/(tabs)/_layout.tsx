@@ -89,7 +89,7 @@ export default function TabLayout(): React.JSX.Element {
             <Ionicons
               name={focused ? 'person' : 'person-outline'}
               size={20}
-              color={String(color ?? '#64748b')}gi
+              color={String(color ?? '#64748b')}
             />
           ),
         }}

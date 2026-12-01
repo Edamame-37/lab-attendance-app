@@ -7,7 +7,6 @@ import {
   onSnapshot,
   serverTimestamp,
   runTransaction,
-  setDoc,
 } from 'firebase/firestore';
 
 import { db } from '../config/firebase';
@@ -35,45 +34,75 @@ export const sortLeaveRequestsByCreatedAt = (requests = []) => {
   );
 };
 
-// Membuat pengajuan izin baru dari Praktikan
+// Membuat pengajuan izin baru dari Praktikan.
 export const submitLeaveRequest = async (payload) => {
+  if (!payload) {
+    throw new Error('Data pengajuan izin belum lengkap.');
+  }
+
+  const {
+    studentId,
+    studentName,
+    studentNim,
+    sessionId,
+    sessionName,
+    reason,
+  } = payload;
+
   if (
-    !payload.studentId ||
-    !payload.studentName ||
-    !payload.studentNim ||
-    !payload.sessionId ||
-    !payload.sessionName ||
-    !payload.reason?.trim()
+    !studentId ||
+    !studentName ||
+    !studentNim ||
+    !sessionId ||
+    !sessionName ||
+    typeof reason !== 'string'
   ) {
     throw new Error('Data pengajuan izin belum lengkap.');
   }
 
+  const cleanReason = reason.trim();
+
+  if (cleanReason.length < 10) {
+    throw new Error('Alasan izin minimal 10 karakter.');
+  }
+
+  if (cleanReason.length > 1000) {
+    throw new Error('Alasan izin maksimal 1.000 karakter.');
+  }
+
+  const requestId = `${sessionId}_${studentId}`;
+  const requestRef = doc(db, COLLECTION_NAME, requestId);
+
+  const requestData = {
+    studentId,
+    studentName,
+    studentNim,
+    sessionId,
+    sessionName,
+    reason: cleanReason,
+    aiCategory: payload.aiCategory || null,
+    aiStatus: payload.aiStatus || 'unknown',
+    aiExperimental: payload.aiExperimental ?? true,
+    aiScoreType: payload.aiScoreType || null,
+    status: 'pending',
+    reviewedBy: null,
+    reviewedByUid: null,
+    reviewedAt: null,
+    createdAt: serverTimestamp(),
+  };
+
   try {
-    const requestId = `${payload.sessionId}_${payload.studentId}`;
-    const docRef = doc(db, COLLECTION_NAME, requestId);
-    await setDoc(
-      docRef,
-      {
-        studentId: payload.studentId,
-        studentName: payload.studentName,
-        studentNim: payload.studentNim,
-        sessionId: payload.sessionId,
-        sessionName: payload.sessionName,
-        reason: payload.reason.trim(),
+    await runTransaction(db, async (transaction) => {
+      const existingRequest = await transaction.get(requestRef);
 
-        // Hasil analisis AI EDOM
-        aiCategory: payload.aiCategory || null,
-        aiStatus: payload.aiStatus || 'unknown',
-        aiExperimental: payload.aiExperimental ?? true,
-        aiScoreType: payload.aiScoreType || null,
-
-        status: 'pending',
-        reviewedBy: null,
-        reviewedByUid: null,
-        reviewedAt: null,
-        createdAt: serverTimestamp(),
+      if (existingRequest.exists()) {
+        throw new Error(
+          'Kamu sudah pernah mengajukan izin untuk sesi ini.'
+        );
       }
-    );
+
+      transaction.set(requestRef, requestData);
+    });
 
     return {
       success: true,
@@ -89,7 +118,7 @@ export const submitLeaveRequest = async (payload) => {
   }
 };
 
-// Memantau pengajuan milik Praktikan
+// Memantau pengajuan milik Praktikan.
 export const subscribeStudentLeaveRequests = (
   studentId,
   onUpdate,
@@ -128,7 +157,7 @@ export const subscribeStudentLeaveRequests = (
   );
 };
 
-// Memantau seluruh pengajuan untuk Asisten
+// Memantau seluruh pengajuan untuk Asisten.
 export const subscribeAllLeaveRequests = (
   onUpdate,
   onError
@@ -159,7 +188,7 @@ export const subscribeAllLeaveRequests = (
   );
 };
 
-// Memproses keputusan Asisten menggunakan Firestore Transaction
+// Memproses keputusan Asisten menggunakan Firestore Transaction.
 export const reviewLeaveRequest = async (
   requestId,
   decision,
@@ -185,11 +214,7 @@ export const reviewLeaveRequest = async (
   }
 
   try {
-    const requestRef = doc(
-      db,
-      COLLECTION_NAME,
-      requestId
-    );
+    const requestRef = doc(db, COLLECTION_NAME, requestId);
 
     await runTransaction(db, async (transaction) => {
       const requestSnapshot = await transaction.get(requestRef);

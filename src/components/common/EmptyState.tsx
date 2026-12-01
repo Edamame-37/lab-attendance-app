@@ -1,12 +1,13 @@
 /**
  * @file src/components/common/EmptyState.tsx
  * @description Komponen antarmuka ketika data atau daftar dalam keadaan kosong.
- * Menggunakan ikon vektor Ionicons tanpa simbol emoji serta mendukung informasi tambahan dan tombol aksi.
+ * Menyesuaikan palet tema terang/gelap secara dinamis dan menggunakan ikon vektor Ionicons tanpa emoji.
  */
 
 import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useApp } from '@/context/AppContext';
 
 export interface EmptyStateProps {
   iconName?: keyof typeof Ionicons.glyphMap;
@@ -29,69 +30,95 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onActionPress,
   style,
 }) => {
+  const { tema } = useApp();
+
   return (
-    <View style={[styles.container, style]}>
-      <View style={styles.iconCircle}>
-        <Ionicons name={iconName} size={34} color="#64748b" />
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: tema.surface,
+          borderColor: tema.border,
+        },
+        style,
+      ]}
+    >
+      <View
+        style={[
+          styles.iconCircle,
+          {
+            backgroundColor: tema.surfaceRaised,
+            borderColor: tema.border,
+          },
+        ]}
+      >
+        <Ionicons name={iconName} size={30} color={tema.textMuted} />
       </View>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.description}>{description}</Text>
+      <Text style={[styles.title, { color: tema.textPrimary }]}>{title}</Text>
+      <Text style={[styles.description, { color: tema.textSecondary }]}>
+        {description}
+      </Text>
 
-      {secondaryInfo && (
-        <View style={styles.secondaryBadge}>
-          <Ionicons name="information-circle-outline" size={13} color="#38bdf8" />
-          <Text style={styles.secondaryText}>{secondaryInfo}</Text>
+      {secondaryInfo ? (
+        <View
+          style={[
+            styles.secondaryBadge,
+            {
+              backgroundColor: tema.accentSurface,
+              borderColor: tema.border,
+            },
+          ]}
+        >
+          <Ionicons name="information-circle-outline" size={13} color={tema.accent} />
+          <Text style={[styles.secondaryText, { color: tema.accentText }]}>
+            {secondaryInfo}
+          </Text>
         </View>
-      )}
+      ) : null}
 
-      {actionText && onActionPress && (
+      {actionText && onActionPress ? (
         <TouchableOpacity
-          style={styles.actionButton}
+          style={[styles.actionButton, { backgroundColor: tema.accent }]}
           onPress={onActionPress}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
-          <Ionicons name={actionIconName} size={15} color="#ffffff" />
+          <Ionicons name={actionIconName} size={15} color="#FFFFFF" />
           <Text style={styles.actionText}>{actionText}</Text>
         </TouchableOpacity>
-      )}
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    paddingVertical: 30,
+    paddingVertical: 26,
     paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#0a101f',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#1e293b',
     borderStyle: 'dashed',
-    marginVertical: 8,
+    marginVertical: 6,
   },
   iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#131b2e',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
+    marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#1e293b',
   },
   title: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#f8fafc',
-    marginBottom: 6,
+    marginBottom: 4,
     textAlign: 'center',
   },
   description: {
-    fontSize: 13,
-    color: '#94a3b8',
+    fontSize: 12,
     textAlign: 'center',
     lineHeight: 18,
     maxWidth: 290,
@@ -101,31 +128,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginTop: 12,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
     borderWidth: 1,
-    borderColor: '#1e293b',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
   },
   secondaryText: {
     fontSize: 11,
-    color: '#94a3b8',
-    fontWeight: '500',
+    fontWeight: '600',
   },
   actionButton: {
-    marginTop: 16,
+    marginTop: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#2563eb',
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 8,
   },
   actionText: {
-    color: '#ffffff',
+    color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import RadiusStatusCard from '../../components/attendance/RadiusStatusCard';
+import { BadgeStatus } from '../../components/common/BadgeStatus';
+import { EmptyState } from '../../components/common/EmptyState';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -31,7 +33,11 @@ export default function AttendanceCheckScreen() {
   const [labState, setLabState] = useState({ sessionKey: '', data: null });
   const [deviceLocation, setDeviceLocation] = useState(null);
   const [distanceState, setDistanceState] = useState({ sessionKey: '', meters: null });
-  const [attendanceState, setAttendanceState] = useState({ attendanceKey: '', attended: false });
+  const [attendanceState, setAttendanceState] = useState({
+    attendanceKey: '',
+    attended: false,
+    recordedTime: '',
+  });
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [isLoadingLocation, setIsLoadingLocation] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -55,11 +61,15 @@ export default function AttendanceCheckScreen() {
     : null;
   const isAlreadyAttended =
     attendanceState.attendanceKey === attendanceKey && attendanceState.attended;
-  const isSessionOpen =
-    selectedSession?.status === 'open' || selectedSession?.statusSesi === 'DIBUKA';
-  const studentClass = String(userProfile?.kelas || '').trim();
-  const sessionClass = String(selectedSession?.kelas || '').trim();
-  const isClassMatched = !sessionClass || !studentClass || studentClass === sessionClass;
+  const recordedAttendanceTime =
+    attendanceState.attendanceKey === attendanceKey ? attendanceState.recordedTime : '';
+  const selectedSessionStatus =
+    selectedSession?.status === 'open' || selectedSession?.statusSesi === 'DIBUKA'
+      ? 'DIBUKA'
+      : selectedSession?.statusSesi === 'SELESAI'
+        ? 'SELESAI'
+        : 'DITUTUP';
+  const isSessionOpen = selectedSessionStatus === 'DIBUKA';
   const effectiveRadius = Number(lab?.radiusMeters) || 0;
   const isInsideRadius =
     Number.isFinite(distanceMeters) &&
@@ -120,7 +130,11 @@ export default function AttendanceCheckScreen() {
       user.uid,
       (userAttendance) => {
         if (isMounted) {
-          setAttendanceState({ attendanceKey, attended: Boolean(userAttendance) });
+          setAttendanceState({
+            attendanceKey,
+            attended: Boolean(userAttendance),
+            recordedTime: userAttendance?.waktuPresensi || '',
+          });
         }
       },
       (subError) => {
@@ -191,12 +205,20 @@ export default function AttendanceCheckScreen() {
         setError(result.message);
         const msg = String(result.message || '').toLowerCase();
         if (msg.includes('sudah melakukan presensi') || msg.includes('hanya diperbolehkan satu kali')) {
-          setAttendanceState({ attendanceKey, attended: true });
+          setAttendanceState((prev) => ({
+            attendanceKey,
+            attended: true,
+            recordedTime: prev.recordedTime || '',
+          }));
         }
         return;
       }
 
-      setAttendanceState({ attendanceKey, attended: true });
+      setAttendanceState({
+        attendanceKey,
+        attended: true,
+        recordedTime: result.data?.waktuPresensi || '',
+      });
 
       if (result.isLate) {
         Alert.alert(
@@ -213,7 +235,7 @@ export default function AttendanceCheckScreen() {
       } else {
         Alert.alert(
           'Presensi Berhasil',
-          'Presensi Anda berhasil dicatat tepat waktu ke dalam Cloud Firestore!'
+          'Presensi Anda berhasil dicatat tepat waktu.'
         );
       }
     } catch (submitError) {
@@ -245,7 +267,7 @@ export default function AttendanceCheckScreen() {
         </TouchableOpacity>
         <View style={styles.topBarText}>
           <Text style={[styles.pageTitle, { color: tema.textPrimary }]}>Presensi Berbasis Lokasi</Text>
-          <Text style={[styles.pageSubtitle, { color: tema.textSecondary }]}>SRS-FT-09 dan SRS-FT-10</Text>
+          <Text style={[styles.pageSubtitle, { color: tema.textSecondary }]}>Lakukan presensi saat berada di area laboratorium.</Text>
         </View>
       </View>
 
@@ -258,7 +280,7 @@ export default function AttendanceCheckScreen() {
           <Ionicons name="calendar-outline" size={24} color={tema.textMuted} />
           <Text style={[styles.emptyTitle, { color: tema.textPrimary }]}>Belum ada sesi praktikum</Text>
           <Text style={[styles.emptyText, { color: tema.textSecondary }]}>
-            Asisten perlu membuat sesi di Firestore dan mengaitkannya dengan laboratorium sebelum presensi dapat dilakukan.
+            Belum ada sesi praktikum yang tersedia. Silakan hubungi Asisten jika sesi belum muncul.
           </Text>
         </View>
       ) : (
@@ -298,9 +320,7 @@ export default function AttendanceCheckScreen() {
         <View style={[styles.infoCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
           <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Status sesi</Text>
-            <Text style={[styles.infoValue, { color: isSessionOpen ? '#059669' : '#DC2626' }]}>
-              {isSessionOpen ? 'DIBUKA' : 'DITUTUP'}
-            </Text>
+            <BadgeStatus status={selectedSessionStatus} size="sm" />
           </View>
           <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Kelas sesi</Text>
@@ -316,7 +336,9 @@ export default function AttendanceCheckScreen() {
           <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Status presensi</Text>
             <Text style={[styles.infoValue, { color: isAlreadyAttended ? '#059669' : tema.textPrimary }]}>
-              {isAlreadyAttended ? 'SUDAH PRESENSI' : 'BELUM PRESENSI'}
+              {isAlreadyAttended
+                ? `SUDAH PRESENSI${recordedAttendanceTime ? ` (${recordedAttendanceTime})` : ''}`
+                : 'BELUM PRESENSI'}
             </Text>
           </View>
           <View style={styles.infoRow}>

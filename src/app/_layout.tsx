@@ -70,7 +70,7 @@ function RootNavigator(): React.JSX.Element {
             />
             <Stack.Screen
               name="review-izin"
-              options={{ title: 'Review Pengajuan Izin' }}
+              options={{ title: 'Review Pengajuan Izin', headerShown: false }}
             />
           </Stack.Protected>
 
@@ -81,11 +81,11 @@ function RootNavigator(): React.JSX.Element {
             />
             <Stack.Screen
               name="pengajuan-izin"
-              options={{ title: 'Pengajuan Izin' }}
+              options={{ title: 'Pengajuan Izin', headerShown: false }}
             />
             <Stack.Screen
               name="status-izin"
-              options={{ title: 'Status Pengajuan Izin' }}
+              options={{ title: 'Status Pengajuan Izin', headerShown: false }}
             />
             <Stack.Screen
               name="tagihan-denda"
