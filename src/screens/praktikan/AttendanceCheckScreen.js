@@ -5,7 +5,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import RadiusStatusCard from '../../components/attendance/RadiusStatusCard';
 import { BadgeStatus } from '../../components/common/BadgeStatus';
-import { EmptyState } from '../../components/common/EmptyState';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -48,6 +47,9 @@ export default function AttendanceCheckScreen() {
     () => sessions.find((session) => session.id === selectedSessionId) || null,
     [sessions, selectedSessionId]
   );
+  const studentClass = String(userProfile?.kelas || '').trim();
+  const sessionClass = String(selectedSession?.kelas || '').trim();
+  const isClassMatched = !sessionClass || !studentClass || studentClass === sessionClass;
   const selectedLabId = selectedSession?.labId || '';
   const selectedSessionKey = selectedSession
     ? `${selectedSession.id}:${selectedLabId}`
