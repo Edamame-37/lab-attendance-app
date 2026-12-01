@@ -136,7 +136,6 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
 
       try {
         aiResult = analyzeSentiment(trimmedReason);
-        console.log('[AI EDOM] Hasil analisis:', aiResult);
       } catch (aiError) {
         console.error('[AI EDOM] Gagal menganalisis:', aiError);
 
