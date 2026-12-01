@@ -6,8 +6,8 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   StyleSheet,
-  SafeAreaView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
@@ -167,7 +167,10 @@ export const LeaveStatusScreen = () => {
 
   if (loading) {
     return (
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+      <SafeAreaView
+        edges={['top', 'right', 'bottom', 'left']}
+        style={[styles.safeArea, { backgroundColor: tema.canvas }]}
+      >
         <View style={[styles.container, { backgroundColor: tema.canvas }]}>
           {header}
           <View style={styles.center}>
@@ -185,7 +188,10 @@ export const LeaveStatusScreen = () => {
   }
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+    <SafeAreaView
+      edges={['top', 'right', 'bottom', 'left']}
+      style={[styles.safeArea, { backgroundColor: tema.canvas }]}
+    >
       <View style={[styles.container, { backgroundColor: tema.canvas }]}>
         {header}
 

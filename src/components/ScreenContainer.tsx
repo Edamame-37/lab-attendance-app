@@ -18,7 +18,6 @@ import {
   ViewStyle,
   StyleProp,
   Platform,
-  StatusBar as RNStatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -54,11 +53,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   const { tema, modeTema } = useApp();
   const insets = useSafeAreaInsets();
 
-  // Hitung padding atas aman untuk Android dan iOS agar tidak tertutup notch / status bar
-  const topInset =
-    Platform.OS === 'android'
-      ? Math.max(insets.top, RNStatusBar.currentHeight || 0) + 10
-      : insets.top;
+  const safeBottomPadding = Math.max(40, insets.bottom + spacing.md);
 
   // Injeksi Google Font Figtree pada runtime browser web agar identik dengan trydesign.html
   useEffect(() => {
@@ -91,7 +86,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
         styles.safeArea,
         {
           backgroundColor: tema.canvas,
-          paddingTop: topInset,
+          paddingTop: insets.top,
         },
         style,
       ]}
@@ -101,7 +96,11 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
         <View style={styles.mobileShell}>
           <ScrollView
             ref={scrollRef}
-            contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
+            contentContainerStyle={[
+              styles.scrollContent,
+              contentContainerStyle,
+              { paddingBottom: safeBottomPadding },
+            ]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
@@ -135,7 +134,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: spacing.gutter,
     paddingTop: spacing.xs,
-    paddingBottom: 40,
     gap: 14,
   },
 });

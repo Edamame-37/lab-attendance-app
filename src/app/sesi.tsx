@@ -21,8 +21,8 @@ import {
   Modal,
   Alert,
   ActivityIndicator,
-  SafeAreaView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '@/context/AppContext';
@@ -256,7 +256,10 @@ export default function SesiScreen(): React.JSX.Element {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+    <SafeAreaView
+      edges={['top', 'right', 'bottom', 'left']}
+      style={[styles.safeArea, { backgroundColor: tema.canvas }]}
+    >
       <View style={[styles.container, { backgroundColor: tema.canvas }]}>
         {/* HEADER NAVIGASI */}
         <View style={[styles.navHeader, { backgroundColor: tema.surface, borderBottomColor: tema.border }]}>
