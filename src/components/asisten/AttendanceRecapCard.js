@@ -19,9 +19,10 @@ import { EmptyState } from '../common/EmptyState';
 export const AttendanceRecapCard = ({
   session,
   attendances = [],
-  allAttendances,
+  // Default eksplisit agar TypeScript memperlakukan kedua prop sebagai opsional
+  allAttendances = undefined,
   loading = false,
-  onSelectAttendance,
+  onSelectAttendance = undefined,
 }) => {
   const { tema } = useApp();
   const sourceStats = Array.isArray(allAttendances) ? allAttendances : attendances;

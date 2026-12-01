@@ -18,6 +18,7 @@ import {
   ViewStyle,
   StyleProp,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -93,7 +94,11 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
     >
       <StatusBar style={modeTema === 'dark' ? 'light' : 'dark'} />
       <View style={styles.webCenteringOuter}>
-        <View style={styles.mobileShell}>
+        {/* KeyboardAvoidingView + ScrollView memastikan input pada seluruh layar form tidak tertutup keyboard */}
+        <KeyboardAvoidingView
+          style={styles.mobileShell}
+          behavior="padding"
+        >
           <ScrollView
             ref={scrollRef}
             contentContainerStyle={[
@@ -103,6 +108,8 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
             ]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
           >
             {/* Header terpadu (Avatar pengguna + nama + tombol alih peran) */}
             {showHeader && <AppHeader />}
@@ -110,7 +117,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
             {/* Konten utama halaman */}
             {children}
           </ScrollView>
-        </View>
+        </KeyboardAvoidingView>
       </View>
     </View>
   );

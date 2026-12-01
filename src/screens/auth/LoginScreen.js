@@ -17,7 +17,6 @@ import {
   StyleSheet,
   ActivityIndicator,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -82,13 +81,15 @@ const LoginScreen = ({ onNavigateToRegister }) => {
       edges={['top', 'right', 'bottom', 'left']}
       style={styles.safeArea}
     >
+      {/* Gunakan behavior="padding" lintas platform agar form login tidak terhalang keyboard Android/iOS */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         style={styles.keyboardContainer}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           {/* Header Visual */}
           <View style={styles.headerContainer}>

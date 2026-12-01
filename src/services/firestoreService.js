@@ -54,6 +54,25 @@ export const COLLECTIONS = {
 export const isSessionOpenForAttendance = (sessionData) =>
   Boolean(sessionData && sessionData.status === 'open' && sessionData.statusSesi === 'DIBUKA');
 
+/**
+ * Memeriksa apakah akun Asprak/Asisten berhak mengelola sesi pada laboratorium tertentu.
+ * Selaras dengan fungsi canManageSessionLab pada firestore.rules:
+ * laboratorium harus aktif dan asprakIds kosong atau memuat UID pengguna.
+ *
+ * @param {Object|null|undefined} labData - Dokumen laboratorium
+ * @param {string|null|undefined} userId - UID asisten yang sedang login
+ * @returns {boolean} true jika pengguna berhak mengelola sesi pada lab tersebut
+ */
+export const canAsprakManageLab = (labData, userId) => {
+  if (!labData || labData.isActive === false || !userId) {
+    return false;
+  }
+  const assignedIds = Array.isArray(labData.asprakIds)
+    ? labData.asprakIds.filter((id) => typeof id === 'string' && id.trim())
+    : [];
+  return assignedIds.length === 0 || assignedIds.includes(userId);
+};
+
 export const validateSessionLabConnection = (sessionData, labData) => {
   if (!sessionData?.labId) {
     throw new Error('Pilih laboratorium sebelum membuka sesi');
@@ -133,6 +152,12 @@ export const createSession = async (sessionData) => {
     if (!selectedLab || selectedLab.isActive === false) {
       throw new Error('Laboratorium yang dipilih tidak tersedia atau sedang nonaktif');
     }
+    // Validasi penugasan Asprak pada laboratorium agar selaras dengan canManageSessionLab di Firestore Rules
+    if (!canAsprakManageLab(selectedLab, auth.currentUser.uid)) {
+      throw new Error(
+        `Anda belum ditugaskan sebagai Asprak pada laboratorium "${selectedLab.name}". Minta Aslab menambahkan akun Anda ke laboratorium ini atau pilih laboratorium lain.`
+      );
+    }
 
     const payload = {
       kodeMataKuliah: sessionData.kodeMataKuliah || 'PPK-2026',
@@ -165,7 +190,7 @@ export const createSession = async (sessionData) => {
   } catch (error) {
     console.error('Error createSession:', error);
     const friendlyMessage = error?.code === 'permission-denied'
-      ? 'Akses ditolak (Missing or insufficient permissions). Akun Anda belum memiliki hak akses "asisten" pada dokumen users di Cloud Firestore. Pastikan role "asisten" telah ditambahkan di Firebase Console.'
+      ? 'Akses ditolak (Missing or insufficient permissions). Pastikan akun Anda berstatus aktif dengan role "asisten"/"aslab" dan telah ditugaskan pada laboratorium yang dipilih.'
       : error.message || 'Gagal membuat sesi praktikum.';
     return { success: false, message: friendlyMessage };
   }
@@ -213,6 +238,12 @@ export const updateSession = async (sessionId, updateData) => {
       const selectedLab = await getLabById(updateData.labId);
       if (!selectedLab || selectedLab.isActive === false) {
         throw new Error('Laboratorium yang dipilih tidak tersedia atau sedang nonaktif');
+      }
+      // Validasi penugasan Asprak saat memindahkan atau mengubah laboratorium sesi
+      if (auth.currentUser?.uid && !canAsprakManageLab(selectedLab, auth.currentUser.uid)) {
+        throw new Error(
+          `Anda belum ditugaskan sebagai Asprak pada laboratorium "${selectedLab.name}". Pilih laboratorium yang menjadi tanggung jawab Anda.`
+        );
       }
       sanitizedUpdate.labId = selectedLab.id;
       sanitizedUpdate.ruangLab = selectedLab.name;

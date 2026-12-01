@@ -1,4 +1,5 @@
 import {
+  canAsprakManageLab,
   isSessionOpenForAttendance,
   validateSessionLabConnection,
 } from '../src/services/firestoreService';
@@ -29,5 +30,16 @@ describe('session and laboratory connection', () => {
     expect(isSessionOpenForAttendance({ status: 'closed', statusSesi: 'DITUTUP' })).toBe(false);
     expect(isSessionOpenForAttendance({ status: 'closed', statusSesi: 'SELESAI' })).toBe(false);
     expect(isSessionOpenForAttendance(null)).toBe(false);
+  });
+
+  // Verifikasi hak kelola lab oleh Asprak selaras dengan canManageSessionLab di firestore.rules
+  test('allows Asprak to manage active lab when asprakIds is empty or includes user UID', () => {
+    expect(canAsprakManageLab({ ...activeLab, asprakIds: [] }, 'uid-asprak-1')).toBe(true);
+    expect(canAsprakManageLab({ ...activeLab }, 'uid-asprak-1')).toBe(true);
+    expect(canAsprakManageLab({ ...activeLab, asprakIds: ['uid-asprak-1'] }, 'uid-asprak-1')).toBe(true);
+    expect(canAsprakManageLab({ ...activeLab, asprakIds: ['uid-asprak-lain'] }, 'uid-asprak-1')).toBe(false);
+    expect(canAsprakManageLab({ ...activeLab, isActive: false, asprakIds: ['uid-asprak-1'] }, 'uid-asprak-1')).toBe(false);
+    expect(canAsprakManageLab(null, 'uid-asprak-1')).toBe(false);
+    expect(canAsprakManageLab({ ...activeLab, asprakIds: [] }, '')).toBe(false);
   });
 });

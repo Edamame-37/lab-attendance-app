@@ -10,7 +10,7 @@
  * @author Farrel (feature/lab-attendance-firestore)
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -21,6 +21,7 @@ import {
   Modal,
   Alert,
   ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -30,7 +31,10 @@ import { useAuth } from '@/context/AuthContext';
 import { useAttendance } from '@/hooks/useAttendance';
 import { AttendanceRecapCard } from '@/components/asisten/AttendanceRecapCard';
 import { subscribeToLabs } from '@/services/labService';
-import { filterSessionsForAsprak } from '@/services/firestoreService';
+import {
+  canAsprakManageLab,
+  filterSessionsForAsprak,
+} from '@/services/firestoreService';
 
 export default function SesiScreen(): React.JSX.Element {
   const router = useRouter();
@@ -85,9 +89,30 @@ export default function SesiScreen(): React.JSX.Element {
     return unsubscribe;
   }, []);
 
-  // Filter sesi khusus laboratorium tanggung jawab Asprak (SRS-FT-20)
+  // Ref ScrollView modal (menggunakan ComponentRef untuk kompatibilitas React Native 0.88)
+  // agar input yang difokuskan otomatis digulir ke atas soft keyboard
+  const createModalScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const editModalScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const openModalScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  /**
+   * Menggulir ScrollView modal ke bagian bawah saat input baris bawah difokuskan
+   * sehingga kolom input dan tombol aksi tetap terlihat di atas keyboard.
+   */
+  const scrollModalToBottom = (
+    scrollRef: React.RefObject<React.ComponentRef<typeof ScrollView> | null>
+  ): void => {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  };
+
+  // Filter lab yang boleh dikelola Asprak sesuai canManageSessionLab di Firestore Rules
   const assignedLabs = activeLabs.filter(
     (lab: any) => Array.isArray(lab.asprakIds) && lab.asprakIds.includes(userProfile?.uid)
+  );
+  const manageableLabs = activeLabs.filter((lab: any) =>
+    canAsprakManageLab(lab, userProfile?.uid)
   );
   const displayedSessions: any[] = filterSessionsForAsprak(sessions, activeLabs, userProfile?.uid || '');
 
@@ -318,12 +343,14 @@ export default function SesiScreen(): React.JSX.Element {
               <TouchableOpacity
                 style={[styles.btnAddSession, { backgroundColor: tema.accent }]}
                 onPress={() => {
+                  // Pilih laboratorium pertama yang memang berhak dikelola akun Asprak saat ini
+                  const defaultLab = manageableLabs[0] || null;
                   setFormKode('PPK-2026');
                   setFormNamaPraktikum('');
                   setFormTopik('');
                   setFormKelas('A');
-                  setFormRuangLab('Lab RPL 1');
-                  setFormLabId(activeLabs[0]?.id || '');
+                  setFormRuangLab(defaultLab?.name || '');
+                  setFormLabId(defaultLab?.id || '');
                   setFormHari('Senin');
                   setFormJamMulai('08:00');
                   setFormJamSelesai('10:30');
@@ -590,319 +617,375 @@ export default function SesiScreen(): React.JSX.Element {
         <Modal
           visible={modalCreateVisible}
           transparent
+          statusBarTranslucent
           animationType="slide"
           onRequestClose={() => setModalCreateVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          {/* KeyboardAvoidingView + ScrollView memastikan seluruh input dan tombol tetap terlihat di atas keyboard */}
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior="padding"
+          >
             <View style={[styles.modalBox, { backgroundColor: tema.surface }]}>
-              <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
-                Tambah Sesi Praktikum
-              </Text>
-              <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
-                Data akan tersimpan secara permanen di Cloud Firestore
-              </Text>
+              <ScrollView
+                ref={createModalScrollRef}
+                contentContainerStyle={styles.modalScrollContent}
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
+                  Tambah Sesi Praktikum
+                </Text>
+                <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
+                  Data akan tersimpan secara permanen di Cloud Firestore
+                </Text>
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Kode Mata Kuliah (cth: PPK-2026)"
-                placeholderTextColor={tema.textMuted}
-                value={formKode}
-                onChangeText={setFormKode}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Kode Mata Kuliah (cth: PPK-2026)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formKode}
+                  onChangeText={setFormKode}
+                />
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Nama Praktikum (cth: Praktikum Perangkat Keras)"
-                placeholderTextColor={tema.textMuted}
-                value={formNamaPraktikum}
-                onChangeText={setFormNamaPraktikum}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Nama Praktikum (cth: Praktikum Perangkat Keras)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formNamaPraktikum}
+                  onChangeText={setFormNamaPraktikum}
+                />
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Topik / Materi (cth: Modul 3: Cloud Firestore)"
-                placeholderTextColor={tema.textMuted}
-                value={formTopik}
-                onChangeText={setFormTopik}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Topik / Materi (cth: Modul 3: Cloud Firestore)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formTopik}
+                  onChangeText={setFormTopik}
+                />
 
-              <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Laboratorium untuk presensi lokasi</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.labSelectorRow}>
-                {activeLabs.map((lab) => (
-                  <TouchableOpacity
-                    key={lab.id}
-                    style={[
-                      styles.labOption,
-                      { borderColor: formLabId === lab.id ? tema.accent : tema.border },
-                      formLabId === lab.id && { backgroundColor: tema.accentSurface },
-                    ]}
-                    onPress={() => {
-                      setFormLabId(lab.id);
-                      setFormRuangLab(lab.name);
+                <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Laboratorium untuk presensi lokasi</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.labSelectorRow}
+                >
+                  {manageableLabs.map((lab) => (
+                    <TouchableOpacity
+                      key={lab.id}
+                      style={[
+                        styles.labOption,
+                        { borderColor: formLabId === lab.id ? tema.accent : tema.border },
+                        formLabId === lab.id && { backgroundColor: tema.accentSurface },
+                      ]}
+                      onPress={() => {
+                        setFormLabId(lab.id);
+                        setFormRuangLab(lab.name);
+                      }}
+                    >
+                      <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
+                        {lab.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  {manageableLabs.length === 0 && (
+                    <Text style={styles.labEmptyText}>
+                      Belum ada laboratorium aktif yang ditugaskan kepada akun Anda. Hubungi Aslab untuk penugasan lab.
+                    </Text>
+                  )}
+                </ScrollView>
+
+                {/* Kebijakan Grace Period & Denda Terpilih (SRS-FT-21) */}
+                {formLabId ? (
+                  <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
+                    <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                    <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
+                      Kebijakan: Toleransi keterlambatan{' '}
+                      <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
+                        {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} menit
+                      </Text>
+                      {' · Denda '}
+                      <Text style={{ fontWeight: '700', color: '#D97706' }}>
+                        Rp {Number(manageableLabs.find((l) => l.id === formLabId)?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
+                      </Text>
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Kelas (cth: A)"
+                    placeholderTextColor={tema.textMuted}
+                    value={formKelas}
+                    onChangeText={setFormKelas}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Ruang Lab"
+                    placeholderTextColor={tema.textMuted}
+                    value={formRuangLab}
+                    editable={false}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Hari"
+                    placeholderTextColor={tema.textMuted}
+                    value={formHari}
+                    onChangeText={setFormHari}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="08:00 - 10:30"
+                    placeholderTextColor={tema.textMuted}
+                    value={`${formJamMulai} - ${formJamSelesai}`}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                    onChangeText={(val) => {
+                      const parts = val.split('-');
+                      if (parts[0]) setFormJamMulai(parts[0].trim());
+                      if (parts[1]) setFormJamSelesai(parts[1].trim());
                     }}
+                  />
+                </View>
+
+                <View style={styles.modalBtnRow}>
+                  <TouchableOpacity
+                    style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
+                    onPress={() => setModalCreateVisible(false)}
                   >
-                    <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
-                      {lab.name}
+                    <Text style={{ color: tema.textPrimary }}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.btnModalSubmit, { backgroundColor: tema.accent }]}
+                    onPress={onSubmitCreateSession}
+                    disabled={actionLoading}
+                  >
+                    <Text style={styles.btnModalSubmitText}>
+                      {actionLoading ? 'Menyimpan...' : 'Simpan ke Firestore'}
                     </Text>
                   </TouchableOpacity>
-                ))}
-                {activeLabs.length === 0 && (
-                  <Text style={styles.labEmptyText}>Buat lokasi laboratorium terlebih dahulu.</Text>
-                )}
-              </ScrollView>
-
-              {/* Kebijakan Grace Period & Denda Terpilih (SRS-FT-21) */}
-              {formLabId ? (
-                <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
-                  <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
-                  <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
-                    Kebijakan: Toleransi keterlambatan{' '}
-                    <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
-                      {activeLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} menit
-                    </Text>
-                    {' · Denda '}
-                    <Text style={{ fontWeight: '700', color: '#D97706' }}>
-                      Rp {Number(activeLabs.find((l) => l.id === formLabId)?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
-                    </Text>
-                  </Text>
                 </View>
-              ) : null}
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Kelas (cth: A)"
-                  placeholderTextColor={tema.textMuted}
-                  value={formKelas}
-                  onChangeText={setFormKelas}
-                />
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Ruang Lab"
-                  placeholderTextColor={tema.textMuted}
-                  value={formRuangLab}
-                  editable={false}
-                />
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Hari"
-                  placeholderTextColor={tema.textMuted}
-                  value={formHari}
-                  onChangeText={setFormHari}
-                />
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="08:00 - 10:30"
-                  placeholderTextColor={tema.textMuted}
-                  value={`${formJamMulai} - ${formJamSelesai}`}
-                  onChangeText={(val) => {
-                    const parts = val.split('-');
-                    if (parts[0]) setFormJamMulai(parts[0].trim());
-                    if (parts[1]) setFormJamSelesai(parts[1].trim());
-                  }}
-                />
-              </View>
-
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
-                  onPress={() => setModalCreateVisible(false)}
-                >
-                  <Text style={{ color: tema.textPrimary }}>Batal</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.btnModalSubmit, { backgroundColor: tema.accent }]}
-                  onPress={onSubmitCreateSession}
-                  disabled={actionLoading}
-                >
-                  <Text style={styles.btnModalSubmitText}>
-                    {actionLoading ? 'Menyimpan...' : 'Simpan ke Firestore'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
 
         {/* MODAL UBAH SESI (ASISTEN - SRS-FT-02) */}
         <Modal
           visible={modalEditVisible}
           transparent
+          statusBarTranslucent
           animationType="slide"
           onRequestClose={() => setModalEditVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior="padding"
+          >
             <View style={[styles.modalBox, { backgroundColor: tema.surface }]}>
-              <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
-                Ubah Sesi Praktikum
-              </Text>
-              <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
-                Memperbarui dokumen sesi di Cloud Firestore
-              </Text>
+              <ScrollView
+                ref={editModalScrollRef}
+                contentContainerStyle={styles.modalScrollContent}
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
+                  Ubah Sesi Praktikum
+                </Text>
+                <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
+                  Memperbarui dokumen sesi di Cloud Firestore
+                </Text>
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Nama Praktikum"
-                placeholderTextColor={tema.textMuted}
-                value={formNamaPraktikum}
-                onChangeText={setFormNamaPraktikum}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Nama Praktikum"
+                  placeholderTextColor={tema.textMuted}
+                  value={formNamaPraktikum}
+                  onChangeText={setFormNamaPraktikum}
+                />
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Topik Materi"
-                placeholderTextColor={tema.textMuted}
-                value={formTopik}
-                onChangeText={setFormTopik}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Topik Materi"
+                  placeholderTextColor={tema.textMuted}
+                  value={formTopik}
+                  onChangeText={setFormTopik}
+                />
 
-              <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Laboratorium untuk presensi lokasi</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.labSelectorRow}>
-                {activeLabs.map((lab) => (
+                <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Laboratorium untuk presensi lokasi</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.labSelectorRow}
+                >
+                  {manageableLabs.map((lab) => (
+                    <TouchableOpacity
+                      key={lab.id}
+                      style={[
+                        styles.labOption,
+                        { borderColor: formLabId === lab.id ? tema.accent : tema.border },
+                        formLabId === lab.id && { backgroundColor: tema.accentSurface },
+                      ]}
+                      onPress={() => {
+                        setFormLabId(lab.id);
+                        setFormRuangLab(lab.name);
+                      }}
+                    >
+                      <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
+                        {lab.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  {manageableLabs.length === 0 && (
+                    <Text style={styles.labEmptyText}>
+                      Belum ada laboratorium aktif yang ditugaskan kepada akun Anda.
+                    </Text>
+                  )}
+                </ScrollView>
+
+                {/* Kebijakan Grace Period & Denda Terpilih (SRS-FT-21) */}
+                {formLabId ? (
+                  <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
+                    <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                    <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
+                      Kebijakan: Toleransi keterlambatan{' '}
+                      <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
+                        {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} menit
+                      </Text>
+                      {' · Denda '}
+                      <Text style={{ fontWeight: '700', color: '#D97706' }}>
+                        Rp {Number(manageableLabs.find((l) => l.id === formLabId)?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
+                      </Text>
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Kelas"
+                    placeholderTextColor={tema.textMuted}
+                    value={formKelas}
+                    onChangeText={setFormKelas}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Ruang Lab"
+                    placeholderTextColor={tema.textMuted}
+                    value={formRuangLab}
+                    editable={false}
+                  />
+                </View>
+
+                <View style={styles.modalBtnRow}>
                   <TouchableOpacity
-                    key={lab.id}
-                    style={[
-                      styles.labOption,
-                      { borderColor: formLabId === lab.id ? tema.accent : tema.border },
-                      formLabId === lab.id && { backgroundColor: tema.accentSurface },
-                    ]}
-                    onPress={() => {
-                      setFormLabId(lab.id);
-                      setFormRuangLab(lab.name);
-                    }}
+                    style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
+                    onPress={() => setModalEditVisible(false)}
                   >
-                    <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
-                      {lab.name}
+                    <Text style={{ color: tema.textPrimary }}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.btnModalSubmit, { backgroundColor: tema.accent }]}
+                    onPress={onSubmitUpdateSession}
+                    disabled={actionLoading}
+                  >
+                    <Text style={styles.btnModalSubmitText}>
+                      {actionLoading ? 'Menyimpan...' : 'Perbarui Sesi'}
                     </Text>
                   </TouchableOpacity>
-                ))}
-                {activeLabs.length === 0 && (
-                  <Text style={styles.labEmptyText}>Buat lokasi laboratorium terlebih dahulu.</Text>
-                )}
-              </ScrollView>
-
-              {/* Kebijakan Grace Period & Denda Terpilih (SRS-FT-21) */}
-              {formLabId ? (
-                <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
-                  <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
-                  <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
-                    Kebijakan: Toleransi keterlambatan{' '}
-                    <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
-                      {activeLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} menit
-                    </Text>
-                    {' · Denda '}
-                    <Text style={{ fontWeight: '700', color: '#D97706' }}>
-                      Rp {Number(activeLabs.find((l) => l.id === formLabId)?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
-                    </Text>
-                  </Text>
                 </View>
-              ) : null}
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Kelas"
-                  placeholderTextColor={tema.textMuted}
-                  value={formKelas}
-                  onChangeText={setFormKelas}
-                />
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Ruang Lab"
-                  placeholderTextColor={tema.textMuted}
-                  value={formRuangLab}
-                  editable={false}
-                />
-              </View>
-
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
-                  onPress={() => setModalEditVisible(false)}
-                >
-                  <Text style={{ color: tema.textPrimary }}>Batal</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.btnModalSubmit, { backgroundColor: tema.accent }]}
-                  onPress={onSubmitUpdateSession}
-                  disabled={actionLoading}
-                >
-                  <Text style={styles.btnModalSubmitText}>
-                    {actionLoading ? 'Menyimpan...' : 'Perbarui Sesi'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
 
         {/* MODAL BUKA SESI (ASISTEN - SRS-FT-02 & SRS-FT-04) */}
         <Modal
           visible={modalOpenVisible}
           transparent
+          statusBarTranslucent
           animationType="fade"
           onRequestClose={() => setModalOpenVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior="padding"
+          >
             <View style={[styles.modalBox, { backgroundColor: tema.surface }]}>
-              <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
-                Buka Sesi Praktikum
-              </Text>
-              <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
-                {targetSessionToOpen?.namaPraktikum} ({targetSessionToOpen?.kelas})
-              </Text>
-
-              <View style={[styles.modalInput, { borderColor: tema.border, justifyContent: 'center' }]}>
-                <Text style={{ color: tema.textPrimary }}>
-                  {targetSessionToOpen?.ruangLab || 'Laboratorium belum dipilih'}
+              <ScrollView
+                ref={openModalScrollRef}
+                contentContainerStyle={styles.modalScrollContent}
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
+                  Buka Sesi Praktikum
                 </Text>
-              </View>
-
-              {/* Info Kebijakan Toleransi & Denda Sesi (SRS-FT-21) */}
-              <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border, marginBottom: 10 }]}>
-                <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
-                <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
-                  Toleransi keterlambatan:{' '}
-                  <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
-                    {targetSessionToOpen?.gracePeriodMinutes ?? 15} menit
-                  </Text>
-                  {' · Denda: '}
-                  <Text style={{ fontWeight: '700', color: '#D97706' }}>
-                    Rp {Number(targetSessionToOpen?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
-                  </Text>
+                <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
+                  {targetSessionToOpen?.namaPraktikum} ({targetSessionToOpen?.kelas})
                 </Text>
-              </View>
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary, height: 75 }]}
-                placeholder="Catatan / Pengumuman untuk praktikan (opsional)"
-                placeholderTextColor={tema.textMuted}
-                multiline
-                numberOfLines={3}
-                value={openCatatan}
-                onChangeText={setOpenCatatan}
-              />
+                <View style={[styles.modalInput, { borderColor: tema.border, justifyContent: 'center' }]}>
+                  <Text style={{ color: tema.textPrimary }}>
+                    {targetSessionToOpen?.ruangLab || 'Laboratorium belum dipilih'}
+                  </Text>
+                </View>
 
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
-                  onPress={() => setModalOpenVisible(false)}
-                >
-                  <Text style={{ color: tema.textPrimary }}>Batal</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.btnModalSubmit, { backgroundColor: tema.statusHadir || '#16A34A' }]}
-                  onPress={onConfirmOpenSession}
-                  disabled={actionLoading}
-                >
-                  <Text style={styles.btnModalSubmitText}>Buka Sekarang</Text>
-                </TouchableOpacity>
-              </View>
+                {/* Info Kebijakan Toleransi & Denda Sesi (SRS-FT-21) */}
+                <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border, marginBottom: 10 }]}>
+                  <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                  <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
+                    Toleransi keterlambatan:{' '}
+                    <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
+                      {targetSessionToOpen?.gracePeriodMinutes ?? 15} menit
+                    </Text>
+                    {' · Denda: '}
+                    <Text style={{ fontWeight: '700', color: '#D97706' }}>
+                      Rp {Number(targetSessionToOpen?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
+                    </Text>
+                  </Text>
+                </View>
+
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary, height: 75 }]}
+                  placeholder="Catatan / Pengumuman untuk praktikan (opsional)"
+                  placeholderTextColor={tema.textMuted}
+                  multiline
+                  numberOfLines={3}
+                  value={openCatatan}
+                  onChangeText={setOpenCatatan}
+                  onFocus={() => scrollModalToBottom(openModalScrollRef)}
+                />
+
+                <View style={styles.modalBtnRow}>
+                  <TouchableOpacity
+                    style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
+                    onPress={() => setModalOpenVisible(false)}
+                  >
+                    <Text style={{ color: tema.textPrimary }}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.btnModalSubmit, { backgroundColor: tema.statusHadir || '#16A34A' }]}
+                    onPress={onConfirmOpenSession}
+                    disabled={actionLoading}
+                  >
+                    <Text style={styles.btnModalSubmitText}>Buka Sekarang</Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       </View>
     </SafeAreaView>
@@ -1259,6 +1342,10 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 20,
     elevation: 6,
+    maxHeight: '90%',
+  },
+  modalScrollContent: {
+    paddingBottom: 6,
   },
   modalTitle: {
     fontSize: 17,
