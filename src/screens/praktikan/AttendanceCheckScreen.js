@@ -12,7 +12,12 @@ import {
   subscribeToSessions,
   subscribeToUserAttendance,
   submitAttendance,
+  syncExpiredSessions,
 } from '../../services/firestoreService';
+import {
+  isSessionScheduleExpired,
+  resolveEffectiveSessionStatus,
+} from '../../services/fineService';
 import { getLabById } from '../../services/labService';
 import {
   calculateDistanceMeters,
@@ -36,8 +41,10 @@ export default function AttendanceCheckScreen() {
   const [attendanceState, setAttendanceState] = useState({
     attendanceKey: '',
     attended: false,
+    statusKehadiran: '',
     recordedTime: '',
   });
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [isLoadingLocation, setIsLoadingLocation] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -63,16 +70,18 @@ export default function AttendanceCheckScreen() {
     ? distanceState.meters
     : null;
   const isAlreadyAttended =
-    attendanceState.attendanceKey === attendanceKey && attendanceState.attended;
+    attendanceState.attendanceKey === attendanceKey &&
+    attendanceState.attended &&
+    attendanceState.statusKehadiran !== 'TIDAK_HADIR';
+  const isMarkedAbsent =
+    attendanceState.attendanceKey === attendanceKey &&
+    attendanceState.statusKehadiran === 'TIDAK_HADIR';
   const recordedAttendanceTime =
     attendanceState.attendanceKey === attendanceKey ? attendanceState.recordedTime : '';
-  // Selaraskan status sesi terbuka dengan Firestore Rules (status === 'open' && statusSesi === 'DIBUKA')
-  const isSessionOpen = isSessionOpenForAttendance(selectedSession);
-  const selectedSessionStatus = isSessionOpen
-    ? 'DIBUKA'
-    : selectedSession?.statusSesi === 'SELESAI'
-      ? 'SELESAI'
-      : 'DITUTUP';
+  // Selaraskan status sesi terbuka dengan Firestore Rules dan penutupan otomatis jadwalSelesaiAt
+  const isScheduleEnded = isSessionScheduleExpired(selectedSession, nowTick);
+  const isSessionOpen = isSessionOpenForAttendance(selectedSession, nowTick);
+  const selectedSessionStatus = resolveEffectiveSessionStatus(selectedSession, nowTick);
   const effectiveRadius = Number(lab?.radiusMeters) || 0;
   const isInsideRadius =
     Number.isFinite(distanceMeters) &&
@@ -110,6 +119,25 @@ export default function AttendanceCheckScreen() {
     };
   }, [requestedSessionId]);
 
+  // Ticker ringan (30 detik) & sinkronisasi auto-close sesi yang melewati jadwal selesai
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!sessions.length || !user?.uid) return;
+    void syncExpiredSessions(sessions, {
+      isAsistenUser: false,
+      currentUserProfile: {
+        uid: user.uid,
+        nama: userProfile?.nama,
+        nomorInduk: userProfile?.nomorInduk,
+        kelas: userProfile?.kelas,
+      },
+    });
+  }, [sessions, nowTick, user?.uid, userProfile?.nama, userProfile?.nomorInduk, userProfile?.kelas]);
+
   useEffect(() => {
     let isMounted = true;
 
@@ -137,6 +165,7 @@ export default function AttendanceCheckScreen() {
           setAttendanceState({
             attendanceKey,
             attended: Boolean(userAttendance),
+            statusKehadiran: userAttendance?.statusKehadiran || '',
             recordedTime: userAttendance?.waktuPresensi || '',
           });
         }
@@ -212,6 +241,7 @@ export default function AttendanceCheckScreen() {
           setAttendanceState((prev) => ({
             attendanceKey,
             attended: true,
+            statusKehadiran: prev.statusKehadiran || 'HADIR',
             recordedTime: prev.recordedTime || '',
           }));
         }
@@ -221,6 +251,7 @@ export default function AttendanceCheckScreen() {
       setAttendanceState({
         attendanceKey,
         attended: true,
+        statusKehadiran: 'HADIR',
         recordedTime: result.data?.waktuPresensi || '',
       });
 
@@ -251,6 +282,8 @@ export default function AttendanceCheckScreen() {
 
   const disabledReason = useMemo(() => {
     if (!selectedSession) return 'Pilih sesi praktikum terlebih dahulu.';
+    if (isMarkedAbsent) return 'Jadwal sesi telah berakhir. Status Anda tercatat TIDAK HADIR.';
+    if (isScheduleEnded) return 'Jadwal sesi telah berakhir. Sesi ditutup otomatis dan tidak dapat presensi lagi.';
     if (!isSessionOpen) return 'Sesi belum dibuka atau sudah ditutup.';
     if (!isClassMatched) {
       return `Sesi ini khusus kelas ${sessionClass}, sedangkan kelas akun Anda adalah ${studentClass}.`;
@@ -261,7 +294,7 @@ export default function AttendanceCheckScreen() {
     if (!deviceLocation) return 'Perbarui lokasi perangkat sebelum melakukan presensi.';
     if (!isInsideRadius) return 'Perangkat berada di luar radius laboratorium.';
     return '';
-  }, [selectedSession, isSessionOpen, isClassMatched, sessionClass, studentClass, lab, isAlreadyAttended, deviceLocation, isInsideRadius]);
+  }, [selectedSession, isMarkedAbsent, isScheduleEnded, isSessionOpen, isClassMatched, sessionClass, studentClass, lab, isAlreadyAttended, deviceLocation, isInsideRadius]);
 
   return (
     <ScreenContainer showHeader={false}>
@@ -306,6 +339,9 @@ export default function AttendanceCheckScreen() {
                     <Text style={[styles.sessionTitle, { color: tema.textPrimary }]}>{session.namaPraktikum}</Text>
                     <Text style={[styles.sessionMeta, { color: tema.textSecondary }]}>
                       {session.kelas} · {session.ruangLab || 'Lab belum dipilih'}
+                      {session.pertemuanKe
+                        ? ` · Pertemuan ${session.pertemuanKe}/${session.totalPertemuan || 12} (${session.pertemuanPerMinggu || 2}x/mgg)`
+                        : ''}
                     </Text>
                   </View>
                   <Ionicons
@@ -338,17 +374,39 @@ export default function AttendanceCheckScreen() {
             <Text style={[styles.infoValue, { color: tema.textPrimary }]}>{lab?.name || 'Belum dikaitkan'}</Text>
           </View>
           <View style={styles.infoRow}>
+            <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Jadwal & Pertemuan</Text>
+            <Text style={[styles.infoValue, { color: tema.textPrimary }]}>
+              {selectedSession.pertemuanKe
+                ? `Pertemuan ${selectedSession.pertemuanKe}/${selectedSession.totalPertemuan || 12} (${selectedSession.pertemuanPerMinggu || 2}x/mgg) · `
+                : ''}
+              {selectedSession.hari || '-'} {selectedSession.jamMulai || '-'}–{selectedSession.jamSelesai || '-'} WIB
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Status presensi</Text>
-            <Text style={[styles.infoValue, { color: isAlreadyAttended ? '#059669' : tema.textPrimary }]}>
-              {isAlreadyAttended
-                ? `SUDAH PRESENSI${recordedAttendanceTime ? ` (${recordedAttendanceTime})` : ''}`
-                : 'BELUM PRESENSI'}
+            <Text
+              style={[
+                styles.infoValue,
+                {
+                  color: isMarkedAbsent
+                    ? '#DC2626'
+                    : isAlreadyAttended
+                      ? '#059669'
+                      : tema.textPrimary,
+                },
+              ]}
+            >
+              {isMarkedAbsent
+                ? 'TIDAK HADIR (Jadwal Selesai)'
+                : isAlreadyAttended
+                  ? `SUDAH PRESENSI${recordedAttendanceTime ? ` (${recordedAttendanceTime})` : ''}`
+                  : 'BELUM PRESENSI'}
             </Text>
           </View>
           <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Batas toleransi</Text>
             <Text style={[styles.infoValue, { color: tema.textPrimary }]}>
-              {selectedSession.gracePeriodMinutes ?? lab?.gracePeriodMinutes ?? 15} menit sejak dibuka
+              {selectedSession.gracePeriodMinutes ?? lab?.gracePeriodMinutes ?? 15} mnt setelah jadwal mulai (tutup otomatis saat selesai)
             </Text>
           </View>
           <View style={styles.infoRow}>

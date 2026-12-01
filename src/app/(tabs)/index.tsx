@@ -15,7 +15,8 @@ import { BadgeStatus } from '@/components/common/BadgeStatus';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
-import { subscribeToSessions } from '@/services/firestoreService';
+import { subscribeToSessions, syncExpiredSessions } from '@/services/firestoreService';
+import { resolveEffectiveSessionStatus } from '@/services/fineService';
 import { radius, spacing } from '@/theme';
 import type { StatusSesi } from '@/types';
 
@@ -34,14 +35,16 @@ type SessionDocument = {
   catatanPembuka?: string;
   status?: string;
   statusSesi?: string;
+  pertemuanKe?: number;
+  mingguKe?: number;
+  pertemuanPerMinggu?: number;
+  totalPertemuan?: number;
+  tanggalPraktikum?: string;
+  jadwalSelesaiAt?: unknown;
 };
 
-const resolveSessionStatus = (session?: SessionDocument | null): StatusSesi => {
-  if (!session) return 'DITUTUP';
-  if (session.status === 'open' || session.statusSesi === 'DIBUKA') return 'DIBUKA';
-  if (session.statusSesi === 'SELESAI') return 'SELESAI';
-  return 'DITUTUP';
-};
+const resolveSessionStatus = (session?: SessionDocument | null, nowMs?: number): StatusSesi =>
+  resolveEffectiveSessionStatus(session, nowMs);
 
 type ShortcutProps = {
   label: string;
@@ -75,12 +78,13 @@ function Shortcut({ label, icon, onPress, primary = false, theme }: ShortcutProp
 
 export default function DashboardScreen(): React.JSX.Element {
   const router = useRouter();
-  const { role } = useAuth();
+  const { role, user, userProfile } = useAuth();
   const { tema } = useApp();
   const [sessions, setSessions] = useState<SessionDocument[]>([]);
   const [selectedSession, setSelectedSession] = useState<SessionDocument | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   useEffect(() => subscribeToSessions(
     (items: SessionDocument[]) => {
@@ -94,24 +98,43 @@ export default function DashboardScreen(): React.JSX.Element {
     },
   ), []);
 
+  // Ticker 30 detik & sinkronisasi auto-close sesi yang melewati jadwal selesai
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!sessions.length || !user?.uid) return;
+    void syncExpiredSessions(sessions, {
+      isAsistenUser: role === 'asisten' || role === 'aslab',
+      currentUserProfile: {
+        uid: user.uid,
+        nama: userProfile?.nama,
+        nomorInduk: userProfile?.nomorInduk,
+        kelas: userProfile?.kelas,
+      },
+    });
+  }, [sessions, nowTick, role, user?.uid, userProfile?.nama, userProfile?.nomorInduk, userProfile?.kelas]);
+
   const sortedSessions = useMemo(
     () => [...sessions].sort((first, second) => {
       const rank = (item: SessionDocument): number => {
-        const st = resolveSessionStatus(item);
+        const st = resolveSessionStatus(item, nowTick);
         if (st === 'DIBUKA') return 2;
         if (st === 'DITUTUP') return 1;
         return 0;
       };
       return rank(second) - rank(first);
     }),
-    [sessions],
+    [sessions, nowTick],
   );
 
   const openAttendance = (sessionId?: string): void => {
     router.push({ pathname: '/presensi-lokasi', params: sessionId ? { sessionId } : {} });
   };
 
-  const selectedStatus = resolveSessionStatus(selectedSession);
+  const selectedStatus = resolveSessionStatus(selectedSession, nowTick);
 
   return (
     <ScreenContainer>
@@ -165,7 +188,7 @@ export default function DashboardScreen(): React.JSX.Element {
       ) : null}
 
       {sortedSessions.map((session) => {
-        const sessionStatus = resolveSessionStatus(session);
+        const sessionStatus = resolveSessionStatus(session, nowTick);
         const isOpen = sessionStatus === 'DIBUKA';
         const hasLab = Boolean(session.labId);
 
@@ -203,6 +226,9 @@ export default function DashboardScreen(): React.JSX.Element {
                 <Ionicons name="time-outline" size={13} color={tema.textMuted} />
                 <Text style={[styles.meta, { color: tema.textSecondary }]}>
                   {session.kelas || '-'} · {session.hari || '-'} · {session.jamMulai || '-'}–{session.jamSelesai || '-'}
+                  {session.pertemuanKe
+                    ? ` · P${session.pertemuanKe}/${session.totalPertemuan || 12} (${session.pertemuanPerMinggu || 2}x/mgg)`
+                    : ''}
                 </Text>
               </View>
               <View style={styles.metaRow}>

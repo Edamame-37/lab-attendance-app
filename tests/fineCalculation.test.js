@@ -8,6 +8,9 @@
 
 import {
   evaluateAttendanceLateness,
+  isSessionScheduleExpired,
+  parseSessionScheduleBounds,
+  resolveEffectiveSessionStatus,
   summarizeFineFinances,
   toTimestampMillis,
 } from '../src/services/fineService';
@@ -89,6 +92,53 @@ describe('SRS-FT-21: Evaluasi Keterlambatan Presensi & Grace Period', () => {
     expect(toTimestampMillis(nowMs)).toBe(nowMs);
     expect(toTimestampMillis(nowDate)).toBe(nowMs);
     expect(toTimestampMillis(mockTimestamp)).toBe(nowMs);
+  });
+
+  test('5b. Batas jadwal mulai (+15 menit terlambat) & penutupan otomatis setelah jadwal selesai', () => {
+    const session = {
+      status: 'open',
+      statusSesi: 'DIBUKA',
+      tanggalPraktikum: '2026-12-01',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      jadwalMulaiAt: new Date('2026-12-01T08:00:00+07:00').getTime(),
+      jadwalSelesaiAt: new Date('2026-12-01T10:00:00+07:00').getTime(),
+      gracePeriodMinutes: 15,
+    };
+
+    const bounds = parseSessionScheduleBounds(session);
+    expect(bounds.startMs).toBe(new Date('2026-12-01T08:00:00+07:00').getTime());
+    expect(bounds.graceDeadlineMs).toBe(new Date('2026-12-01T08:15:00+07:00').getTime());
+    expect(bounds.endMs).toBe(new Date('2026-12-01T10:00:00+07:00').getTime());
+
+    // 08:10 WIB -> masih DIBUKA dan belum kedaluwarsa (ON_TIME)
+    const at0810 = new Date('2026-12-01T08:10:00+07:00').getTime();
+    expect(isSessionScheduleExpired(session, at0810)).toBe(false);
+    expect(resolveEffectiveSessionStatus(session, at0810)).toBe('DIBUKA');
+    expect(
+      evaluateAttendanceLateness({
+        attendanceTime: at0810,
+        sessionStartTime: bounds.startMs,
+        gracePeriodMinutes: bounds.gracePeriodMinutes,
+      }).attendancePunctuality
+    ).toBe('ON_TIME');
+
+    // 08:20 WIB -> masih DIBUKA namun terlambat (+5 menit melewati toleransi 15 menit)
+    const at0820 = new Date('2026-12-01T08:20:00+07:00').getTime();
+    expect(isSessionScheduleExpired(session, at0820)).toBe(false);
+    const lateEval = evaluateAttendanceLateness({
+      attendanceTime: at0820,
+      sessionStartTime: bounds.startMs,
+      gracePeriodMinutes: bounds.gracePeriodMinutes,
+    });
+    expect(lateEval.isLate).toBe(true);
+    expect(lateEval.lateMinutes).toBe(5);
+    expect(lateEval.attendancePunctuality).toBe('LATE');
+
+    // 10:01 WIB -> melewati jadwalSelesaiAt, sesi otomatis berstatus SELESAI
+    const at1001 = new Date('2026-12-01T10:01:00+07:00').getTime();
+    expect(isSessionScheduleExpired(session, at1001)).toBe(true);
+    expect(resolveEffectiveSessionStatus(session, at1001)).toBe('SELESAI');
   });
 });
 

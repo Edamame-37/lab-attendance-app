@@ -23,6 +23,175 @@ import { dispatchRemotePushNotification } from './remotePushDispatch.js';
 
 export const FINES_COLLECTION = 'fines';
 export const LEAVE_REQUESTS_COLLECTION = 'leave_requests';
+export const DEFAULT_GRACE_PERIOD_MINUTES = 15;
+
+/**
+ * Mengonversi Date/timestamp ke format tanggal kalender YYYY-MM-DD (zona WIB +07:00).
+ *
+ * @param {Date|number} [referenceDate=new Date()]
+ * @returns {string} Tanggal format YYYY-MM-DD
+ */
+export const formatDateToWibIso = (referenceDate = new Date()) => {
+  const baseMs = referenceDate instanceof Date ? referenceDate.getTime() : Number(referenceDate) || Date.now();
+  const wibDate = new Date(baseMs + 7 * 60 * 60 * 1000);
+  const year = wibDate.getUTCFullYear();
+  const month = String(wibDate.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(wibDate.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+/**
+ * Membentuk objek Date WIB (+07:00) dari kombinasi tanggal (YYYY-MM-DD) dan jam (HH:mm).
+ * Digunakan agar batas jadwal mulai dan selesai konsisten lintas perangkat/timezone.
+ *
+ * @param {string|null|undefined} tanggalPraktikum - Format YYYY-MM-DD (opsional; fallback tanggal WIB saat ini)
+ * @param {string|null|undefined} jamStr - Format HH:mm atau HH:mm:ss
+ * @param {Date|number} [referenceDate=new Date()]
+ * @returns {Date|null}
+ */
+export const buildScheduleTimestampFromDateAndTime = (
+  tanggalPraktikum,
+  jamStr,
+  referenceDate = new Date()
+) => {
+  if (!jamStr || typeof jamStr !== 'string') return null;
+  const match = jamStr.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return null;
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3] || 0);
+  if (
+    !Number.isInteger(hours) ||
+    !Number.isInteger(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return null;
+  }
+
+  const cleanDate =
+    typeof tanggalPraktikum === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tanggalPraktikum.trim())
+      ? tanggalPraktikum.trim()
+      : formatDateToWibIso(referenceDate);
+
+  const hh = String(hours).padStart(2, '0');
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  const parsed = new Date(`${cleanDate}T${hh}:${mm}:${ss}+07:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+/**
+ * Mengekstrak batas waktu jadwal sesi (mulai, batas toleransi 15 menit, dan selesai).
+ * Prioritas acuan mulai: jadwalMulaiAt -> (tanggalPraktikum + jamMulai) -> waktuBuka.
+ * Prioritas acuan selesai: jadwalSelesaiAt -> (tanggalPraktikum + jamSelesai).
+ *
+ * @param {Object|null|undefined} sessionData
+ * @param {Date|number} [referenceDate=new Date()]
+ * @returns {{
+ *   startMs: number|null,
+ *   endMs: number|null,
+ *   graceDeadlineMs: number|null,
+ *   gracePeriodMinutes: number
+ * }}
+ */
+export const parseSessionScheduleBounds = (sessionData, referenceDate = new Date()) => {
+  const gracePeriodMinutes = Math.max(
+    0,
+    Number(sessionData?.gracePeriodMinutes ?? DEFAULT_GRACE_PERIOD_MINUTES) || 0
+  );
+
+  if (!sessionData) {
+    return { startMs: null, endMs: null, graceDeadlineMs: null, gracePeriodMinutes };
+  }
+
+  let startMs = null;
+  if (sessionData.jadwalMulaiAt != null) {
+    startMs = toTimestampMillis(sessionData.jadwalMulaiAt);
+  } else if (sessionData.jamMulai) {
+    const startDate = buildScheduleTimestampFromDateAndTime(
+      sessionData.tanggalPraktikum,
+      sessionData.jamMulai,
+      referenceDate
+    );
+    if (startDate) {
+      startMs = startDate.getTime();
+    }
+  } else if (sessionData.waktuBuka != null) {
+    startMs = toTimestampMillis(sessionData.waktuBuka);
+  }
+
+  let endMs = null;
+  if (sessionData.jadwalSelesaiAt != null) {
+    endMs = toTimestampMillis(sessionData.jadwalSelesaiAt);
+  } else if (sessionData.jamSelesai) {
+    const endDate = buildScheduleTimestampFromDateAndTime(
+      sessionData.tanggalPraktikum,
+      sessionData.jamSelesai,
+      referenceDate
+    );
+    if (endDate) {
+      endMs = endDate.getTime();
+    }
+  }
+
+  // Jika jadwal lintas tengah malam (misal 23:00 - 01:00) dan tanpa jadwalSelesaiAt eksplisit
+  if (startMs != null && endMs != null && endMs < startMs && sessionData.jadwalSelesaiAt == null) {
+    endMs += 24 * 60 * 60 * 1000;
+  }
+
+  const graceDeadlineMs = startMs != null ? startMs + gracePeriodMinutes * 60_000 : null;
+
+  return {
+    startMs,
+    endMs,
+    graceDeadlineMs,
+    gracePeriodMinutes,
+  };
+};
+
+/**
+ * Memeriksa apakah jadwal sesi telah berakhir berdasarkan jadwalSelesaiAt / (tanggalPraktikum + jamSelesai).
+ * Jika true, sesi wajib dianggap tertutup otomatis dan tidak dapat menerima presensi lagi.
+ *
+ * @param {Object|null|undefined} sessionData
+ * @param {Date|number} [nowVal=Date.now()]
+ * @returns {boolean}
+ */
+export const isSessionScheduleExpired = (sessionData, nowVal = Date.now()) => {
+  if (!sessionData) return false;
+  // Hanya berlakukan auto-close jika sesi memang memiliki jadwal selesai eksplisit (jadwalSelesaiAt atau tanggalPraktikum + jamSelesai)
+  const hasExplicitScheduleEnd =
+    sessionData.jadwalSelesaiAt != null ||
+    Boolean(sessionData.tanggalPraktikum && sessionData.jamSelesai);
+  if (!hasExplicitScheduleEnd) {
+    return false;
+  }
+
+  const nowMs = toTimestampMillis(nowVal);
+  const { endMs } = parseSessionScheduleBounds(sessionData, nowMs);
+  return endMs != null && nowMs > endMs;
+};
+
+/**
+ * Menentukan status efektif sesi praktikum dengan mempertimbangkan penutupan otomatis
+ * setelah melewati jadwal selesai.
+ *
+ * @param {Object|null|undefined} sessionData
+ * @param {Date|number} [nowVal=Date.now()]
+ * @returns {'DITUTUP'|'DIBUKA'|'SELESAI'}
+ */
+export const resolveEffectiveSessionStatus = (sessionData, nowVal = Date.now()) => {
+  if (!sessionData) return 'DITUTUP';
+  if (sessionData.statusSesi === 'SELESAI') return 'SELESAI';
+  if (isSessionScheduleExpired(sessionData, nowVal)) return 'SELESAI';
+  if (sessionData.status === 'open' && sessionData.statusSesi === 'DIBUKA') return 'DIBUKA';
+  if (!sessionData.statusSesi && sessionData.status === 'open') return 'DIBUKA';
+  return 'DITUTUP';
+};
 
 /**
  * Konversi berbagai tipe tanggal/waktu (Date, number, Firestore Timestamp, string)

@@ -18,6 +18,7 @@ import {
   subscribeToSessionAttendances,
   subscribeToSessions,
 } from '@/services/firestoreService';
+import { resolveEffectiveSessionStatus } from '@/services/fineService';
 import { radius, spacing } from '@/theme';
 import type { StatusSesi } from '@/types';
 
@@ -34,16 +35,21 @@ type FirestoreSession = {
   jamSelesai?: string;
   status?: string;
   statusSesi?: string;
+  pertemuanKe?: number;
+  mingguKe?: number;
+  pertemuanPerMinggu?: number;
+  totalPertemuan?: number;
+  tanggalPraktikum?: string;
+  jadwalSelesaiAt?: unknown;
 };
 
-type PunctualityFilter = 'ALL' | 'ON_TIME' | 'LATE';
+type PunctualityFilter = 'ALL' | 'ON_TIME' | 'LATE' | 'ABSENT';
 
-const resolveSessionStatus = (session?: FirestoreSession | null): StatusSesi => {
-  if (!session) return 'DITUTUP';
-  if (session.status === 'open' || session.statusSesi === 'DIBUKA') return 'DIBUKA';
-  if (session.statusSesi === 'SELESAI') return 'SELESAI';
-  return 'DITUTUP';
-};
+const isAbsentRecord = (item: any) =>
+  item?.statusKehadiran === 'TIDAK_HADIR' || item?.attendancePunctuality === 'ABSENT';
+
+const resolveSessionStatus = (session?: FirestoreSession | null): StatusSesi =>
+  resolveEffectiveSessionStatus(session);
 
 export const RekapPresensiView: React.FC = () => {
   const { tema } = useApp();
@@ -103,11 +109,13 @@ export const RekapPresensiView: React.FC = () => {
   const filteredAttendances = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return attendances.filter((item) => {
-      const isLate = Boolean(item.isLate);
+      const isAbsent = isAbsentRecord(item);
+      const isLate = !isAbsent && Boolean(item.isLate);
       const matchPunctuality =
         punctualityFilter === 'ALL' ||
+        (punctualityFilter === 'ABSENT' && isAbsent) ||
         (punctualityFilter === 'LATE' && isLate) ||
-        (punctualityFilter === 'ON_TIME' && !isLate);
+        (punctualityFilter === 'ON_TIME' && !isAbsent && !isLate);
 
       const matchQuery =
         q.length === 0 ||
@@ -185,6 +193,9 @@ export const RekapPresensiView: React.FC = () => {
               </View>
               <Text style={[styles.sessionMeta, { color: tema.textSecondary }]}>
                 {session.kelas || '-'} · {session.ruangLab || 'Lab belum dipilih'}
+                {session.pertemuanKe
+                  ? ` · Pertemuan ${session.pertemuanKe}/${session.totalPertemuan || 12} (${session.pertemuanPerMinggu || 2}x/mgg)`
+                  : ''}
               </Text>
             </TouchableOpacity>
           );
@@ -214,11 +225,15 @@ export const RekapPresensiView: React.FC = () => {
             { key: 'ALL', label: `Semua (${attendances.length})` },
             {
               key: 'ON_TIME',
-              label: `Tepat Waktu (${attendances.filter((a) => !a.isLate).length})`,
+              label: `Tepat (${attendances.filter((a) => !isAbsentRecord(a) && !a.isLate).length})`,
             },
             {
               key: 'LATE',
-              label: `Terlambat (${attendances.filter((a) => Boolean(a.isLate)).length})`,
+              label: `Terlambat (${attendances.filter((a) => !isAbsentRecord(a) && Boolean(a.isLate)).length})`,
+            },
+            {
+              key: 'ABSENT',
+              label: `Tidak Hadir (${attendances.filter(isAbsentRecord).length})`,
             },
           ] as { key: PunctualityFilter; label: string }[]
         ).map((option) => {
@@ -306,16 +321,24 @@ export const RekapPresensiView: React.FC = () => {
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
-                  <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Ketepatan Waktu</Text>
+                  <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Status Kehadiran</Text>
                   <Text
                     style={[
                       styles.detailValue,
-                      { color: selectedAttendance.isLate ? '#D97706' : tema.statusHadir },
+                      {
+                        color: isAbsentRecord(selectedAttendance)
+                          ? '#DC2626'
+                          : selectedAttendance.isLate
+                            ? '#D97706'
+                            : tema.statusHadir,
+                      },
                     ]}
                   >
-                    {selectedAttendance.isLate
-                      ? `Terlambat (+${selectedAttendance.lateMinutes || 1} menit)`
-                      : 'Tepat Waktu'}
+                    {isAbsentRecord(selectedAttendance)
+                      ? 'Tidak Hadir (Sesi Selesai)'
+                      : selectedAttendance.isLate
+                        ? `Terlambat (+${selectedAttendance.lateMinutes || 1} menit)`
+                        : 'Tepat Waktu'}
                   </Text>
                 </View>
                 {typeof selectedAttendance.distanceMeters === 'number' ? (

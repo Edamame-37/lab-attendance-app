@@ -21,6 +21,17 @@ export interface LabMemberEntry {
   email?: string;
 }
 
+/**
+ * Slot jadwal pertemuan mingguan untuk satu praktikum/laboratorium.
+ * Memastikan setiap praktikum memiliki definisi eksplisit jumlah pertemuan per minggu.
+ */
+export interface JadwalMingguanSlot {
+  pertemuanSlot: number;
+  hari: string;
+  jamMulai: string;
+  jamSelesai: string;
+}
+
 export interface LabConfig {
   id: string;
   name: string;
@@ -33,6 +44,12 @@ export interface LabConfig {
   radiusMeters: number;
   gracePeriodMinutes: number;
   lateFineAmount: number;
+  /** Jumlah pertemuan praktikum per minggu (minimal 1, default 2 pada skema baru) */
+  pertemuanPerMinggu?: number;
+  /** Total target pertemuan praktikum dalam satu semester (misal 12 atau 14) */
+  totalPertemuan?: number;
+  /** Daftar slot hari & jam mingguan sesuai jumlah pertemuanPerMinggu */
+  jadwalMingguan?: JadwalMingguanSlot[];
   aslabId: string;
   asprakIds: string[];
   asprakMembers: LabMemberEntry[];
@@ -98,9 +115,17 @@ export interface PaymentTransactionRecord {
 export type StatusSesi = 'DITUTUP' | 'DIBUKA' | 'SELESAI';
 
 /**
- * Status opsi kehadiran praktikan
+ * Status opsi kehadiran praktikan.
+ * - HADIR: Praktikan presensi dalam rentang jadwal sesi (tepat waktu atau terlambat > 15 menit)
+ * - IZIN / SAKIT: Praktikan mengajukan izin
+ * - TIDAK_HADIR: Jenis data baru untuk praktikan yang tidak presensi hingga jadwal selesai dan tidak berizin disetujui
  */
-export type StatusKehadiran = 'HADIR' | 'IZIN' | 'SAKIT';
+export type StatusKehadiran = 'HADIR' | 'IZIN' | 'SAKIT' | 'TIDAK_HADIR';
+
+/**
+ * Kategori ketepatan waktu / status presensi terstruktur pada dokumen attendances.
+ */
+export type AttendancePunctuality = 'ON_TIME' | 'LATE' | 'ABSENT';
 
 /**
  * Interface identitas pengguna sistem
@@ -114,7 +139,7 @@ export interface Pengguna {
 }
 
 /**
- * Interface jadwal sesi praktikum
+ * Interface jadwal sesi praktikum (mendukung multi-pertemuan per minggu & penutupan otomatis)
  */
 export interface JadwalSesi {
   id: string;
@@ -129,6 +154,22 @@ export interface JadwalSesi {
   namaAsisten: string;
   status: StatusSesi;
   tanggalAktif?: string;
+  /** Nomor urut pertemuan praktikum (misal 1, 2, 3, ...) */
+  pertemuanKe?: number;
+  /** Nomor urut minggu pelaksanaan (misal 1, 2, ...) */
+  mingguKe?: number;
+  /** Jumlah pertemuan per minggu untuk mata praktikum ini */
+  pertemuanPerMinggu?: number;
+  /** Total target pertemuan untuk mata praktikum ini */
+  totalPertemuan?: number;
+  /** Tanggal kalender pelaksanaan sesi (YYYY-MM-DD, WIB) */
+  tanggalPraktikum?: string;
+  /** Timestamp pasti mulai jadwal (acuan batas terlambat +15 menit) */
+  jadwalMulaiAt?: unknown | null;
+  /** Timestamp pasti selesai jadwal (acuan auto-close & pencatatan TIDAK_HADIR) */
+  jadwalSelesaiAt?: unknown | null;
+  /** Timestamp saat sesi ditutup otomatis karena melewati jadwalSelesaiAt */
+  autoClosedAt?: unknown | null;
 }
 
 /**
@@ -143,6 +184,8 @@ export interface CatatanPresensi {
   kelasPraktikan: string;
   waktuPresensi: string;
   statusKehadiran: StatusKehadiran;
+  attendancePunctuality?: AttendancePunctuality;
+  recordedBy?: 'student' | 'system_auto_close' | 'asisten_close';
   catatan?: string;
 }
 

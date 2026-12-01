@@ -27,9 +27,13 @@ export const AttendanceRecapCard = ({
   const { tema } = useApp();
   const sourceStats = Array.isArray(allAttendances) ? allAttendances : attendances;
 
-  const totalHadir = sourceStats.length;
-  const totalTepatWaktu = sourceStats.filter((a) => !a.isLate).length;
-  const totalTerlambat = sourceStats.filter((a) => Boolean(a.isLate)).length;
+  // Pisahkan data HADIR (Tepat Waktu & Terlambat) dari jenis data baru TIDAK_HADIR (ABSENT)
+  const isAbsentRecord = (item) =>
+    item?.statusKehadiran === 'TIDAK_HADIR' || item?.attendancePunctuality === 'ABSENT';
+  const totalTidakHadir = sourceStats.filter(isAbsentRecord).length;
+  const totalHadir = sourceStats.filter((a) => !isAbsentRecord(a)).length;
+  const totalTepatWaktu = sourceStats.filter((a) => !isAbsentRecord(a) && !a.isLate).length;
+  const totalTerlambat = sourceStats.filter((a) => !isAbsentRecord(a) && Boolean(a.isLate)).length;
 
   return (
     <View style={[styles.card, { backgroundColor: tema.surface, borderColor: tema.border }]}>
@@ -40,7 +44,11 @@ export const AttendanceRecapCard = ({
             {session?.namaPraktikum || 'Sesi Praktikum'}
           </Text>
           <Text style={[styles.subtitle, { color: tema.textSecondary }]}>
-            {session?.topikMateri ? `Topik: ${session.topikMateri}` : 'Rekap Kehadiran Real-time'}
+            {session?.pertemuanKe
+              ? `Pertemuan ${session.pertemuanKe}/${session.totalPertemuan || 12} (${session.pertemuanPerMinggu || 2}x/minggu) · ${session?.topikMateri || 'Rekap Kehadiran'}`
+              : session?.topikMateri
+                ? `Topik: ${session.topikMateri}`
+                : 'Rekap Kehadiran Real-time'}
           </Text>
         </View>
         <View
@@ -56,20 +64,20 @@ export const AttendanceRecapCard = ({
         </View>
       </View>
 
-      {/* Ringkasan Angka Statistik (Total Hadir, Tepat Waktu, Terlambat) */}
+      {/* Ringkasan Angka Statistik (Hadir, Tepat Waktu, Terlambat, Tidak Hadir) */}
       <View style={[styles.statsContainer, { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle }]}>
         <View style={styles.statBox}>
           <Text style={[styles.statValue, { color: tema.textPrimary }]}>
             {totalHadir}
           </Text>
-          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Total Hadir</Text>
+          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Hadir</Text>
         </View>
         <View style={[styles.statDivider, { backgroundColor: tema.borderSubtle }]} />
         <View style={styles.statBox}>
           <Text style={[styles.statValue, { color: tema.statusHadir || '#16A34A' }]}>
             {totalTepatWaktu}
           </Text>
-          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Tepat Waktu</Text>
+          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Tepat</Text>
         </View>
         <View style={[styles.statDivider, { backgroundColor: tema.borderSubtle }]} />
         <View style={styles.statBox}>
@@ -77,6 +85,13 @@ export const AttendanceRecapCard = ({
             {totalTerlambat}
           </Text>
           <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Terlambat</Text>
+        </View>
+        <View style={[styles.statDivider, { backgroundColor: tema.borderSubtle }]} />
+        <View style={styles.statBox}>
+          <Text style={[styles.statValue, { color: '#DC2626' }]}>
+            {totalTidakHadir}
+          </Text>
+          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Tdk Hadir</Text>
         </View>
       </View>
 
@@ -110,8 +125,24 @@ export const AttendanceRecapCard = ({
       ) : (
         <View>
           {attendances.map((item, index) => {
-            const isLate = Boolean(item.isLate);
+            const isAbsent = isAbsentRecord(item);
+            const isLate = !isAbsent && Boolean(item.isLate);
             const RowWrapper = onSelectAttendance ? TouchableOpacity : View;
+            const pillBg = isAbsent
+              ? '#FEE2E2'
+              : isLate
+                ? '#FEF3C7'
+                : tema.statusHadirBg || '#DCFCE7';
+            const pillColor = isAbsent
+              ? '#B91C1C'
+              : isLate
+                ? '#B45309'
+                : tema.statusHadir || '#16A34A';
+            const pillLabel = isAbsent
+              ? 'TIDAK HADIR'
+              : isLate
+                ? `TERLAMBAT (+${item.lateMinutes || 1}m)`
+                : 'TEPAT WAKTU';
             return (
               <RowWrapper
                 key={item.id || `${item.studentId}-${index}`}
@@ -135,24 +166,16 @@ export const AttendanceRecapCard = ({
                   <View
                     style={[
                       styles.statusPill,
-                      {
-                        backgroundColor: isLate
-                          ? '#FEF3C7'
-                          : tema.statusHadirBg || '#DCFCE7',
-                      },
+                      { backgroundColor: pillBg },
                     ]}
                   >
                     <Text
                       style={[
                         styles.statusPillText,
-                        {
-                          color: isLate
-                            ? '#B45309'
-                            : tema.statusHadir || '#16A34A',
-                        },
+                        { color: pillColor },
                       ]}
                     >
-                      {isLate ? `TERLAMBAT (+${item.lateMinutes || 1}m)` : 'TEPAT WAKTU'}
+                      {pillLabel}
                     </Text>
                   </View>
                   <Text style={[styles.timeText, { color: tema.textMuted }]}>

@@ -2,6 +2,7 @@ import {
   canAsprakManageLab,
   canAsprakModifySession,
   isSessionOpenForAttendance,
+  selectAbsentCandidatesForSession,
   validateSessionLabConnection,
 } from '../src/services/firestoreService';
 
@@ -55,5 +56,45 @@ describe('session and laboratory connection', () => {
     expect(canAsprakModifySession(sessionOwnedByAsprakA, sharedLab, 'uid-asprak-c')).toBe(false);
     expect(canAsprakModifySession(sessionOwnedByAsprakA, unassignedLab, 'uid-asprak-b')).toBe(false);
     expect(canAsprakModifySession(sessionOwnedByAsprakA, unassignedLab, 'uid-aslab', true)).toBe(true);
+  });
+
+  // Verifikasi auto-close pasca jadwalSelesaiAt & seleksi kandidat TIDAK_HADIR
+  test('treats open session as closed once jadwalSelesaiAt has passed', () => {
+    const session = {
+      status: 'open',
+      statusSesi: 'DIBUKA',
+      jadwalMulaiAt: new Date('2026-12-01T08:00:00+07:00').getTime(),
+      jadwalSelesaiAt: new Date('2026-12-01T10:00:00+07:00').getTime(),
+    };
+    expect(isSessionOpenForAttendance(session, new Date('2026-12-01T09:30:00+07:00').getTime())).toBe(true);
+    expect(isSessionOpenForAttendance(session, new Date('2026-12-01T10:00:01+07:00').getTime())).toBe(false);
+  });
+
+  test('selects only unregistered absent students while excluding HADIR and approved leave', () => {
+    const session = {
+      id: 'sesi-1',
+      kelas: 'A',
+      daftarPeserta: [
+        { uid: 'mhs-hadir', nama: 'Hadir', nomorInduk: '101', kelas: 'A' },
+        { uid: 'mhs-izin', nama: 'Izin', nomorInduk: '102', kelas: 'A' },
+        { uid: 'mhs-alpa', nama: 'Alpa', nomorInduk: '103', kelas: 'A' },
+      ],
+    };
+    const lab = {
+      id: 'lab-rpl',
+      studentMembers: [
+        { uid: 'mhs-alpa-lab', nama: 'Alpa Lab', nomorInduk: '104', kelas: 'A' },
+        { uid: 'mhs-kelas-b', nama: 'Beda Kelas', nomorInduk: '201', kelas: 'B' },
+      ],
+    };
+
+    const candidates = selectAbsentCandidatesForSession({
+      session,
+      lab,
+      existingAttendances: [{ studentId: 'mhs-hadir', statusKehadiran: 'HADIR' }],
+      approvedLeaveStudentIds: ['mhs-izin'],
+    });
+
+    expect(candidates.map((c) => c.studentId)).toEqual(['mhs-alpa', 'mhs-alpa-lab']);
   });
 });

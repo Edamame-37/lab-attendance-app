@@ -31,8 +31,13 @@ import {
   validateCoordinates,
 } from './locationService.js';
 import {
-  evaluateAttendanceLateness,
+  buildScheduleTimestampFromDateAndTime,
   createLateFineIfNeeded,
+  evaluateAttendanceLateness,
+  formatDateToWibIso,
+  isSessionScheduleExpired,
+  parseSessionScheduleBounds,
+  toTimestampMillis,
 } from './fineService.js';
 import { dispatchRemotePushNotification } from './remotePushDispatch.js';
 
@@ -42,18 +47,148 @@ export const COLLECTIONS = {
   ATTENDANCES: 'attendances',
   CLASSES: 'classes',
   LABS: 'labs',
+  LEAVE_REQUESTS: 'leave_requests',
 };
+
+// Guard in-memory agar proses auto-close sesi yang sama tidak berjalan paralel secara ganda
+const inFlightAutoCloseSessionIds = new Set();
 
 /**
  * Memastikan sesi praktikum benar-benar berstatus terbuka untuk presensi.
- * Mensyaratkan status === 'open' dan statusSesi === 'DIBUKA' agar konsisten
- * dengan validAttendanceCreate pada Firestore Security Rules.
+ * Mensyaratkan status === 'open', statusSesi === 'DIBUKA', dan belum melewati batas jadwalSelesaiAt
+ * agar selaras dengan validAttendanceCreate pada Firestore Security Rules.
  *
  * @param {Object|null|undefined} sessionData - Dokumen sesi praktikum
+ * @param {Date|number} [nowVal=Date.now()] - Waktu acuan pemeriksaan jadwal
  * @returns {boolean} true jika sesi valid dan terbuka untuk presensi
  */
-export const isSessionOpenForAttendance = (sessionData) =>
-  Boolean(sessionData && sessionData.status === 'open' && sessionData.statusSesi === 'DIBUKA');
+export const isSessionOpenForAttendance = (sessionData, nowVal = Date.now()) =>
+  Boolean(
+    sessionData &&
+      sessionData.status === 'open' &&
+      sessionData.statusSesi === 'DIBUKA' &&
+      !isSessionScheduleExpired(sessionData, nowVal)
+  );
+
+/**
+ * Menyusun pasangan Firestore Timestamp jadwalMulaiAt dan jadwalSelesaiAt dari tanggalPraktikum + jamMulai/jamSelesai.
+ * Digunakan saat membuat/mengubah sesi agar batas terlambat (+15 menit) dan penutupan otomatis konsisten.
+ *
+ * @param {Object} params
+ * @returns {{ tanggalPraktikum: string, jadwalMulaiAt: Timestamp|null, jadwalSelesaiAt: Timestamp|null }}
+ */
+export const buildSessionScheduleFields = ({
+  tanggalPraktikum,
+  jamMulai,
+  jamSelesai,
+  jadwalMulaiAt,
+  jadwalSelesaiAt,
+  referenceDate = new Date(),
+} = {}) => {
+  const cleanDate =
+    typeof tanggalPraktikum === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tanggalPraktikum.trim())
+      ? tanggalPraktikum.trim()
+      : formatDateToWibIso(referenceDate);
+
+  let resolvedStartTs = null;
+  if (jadwalMulaiAt instanceof Timestamp) {
+    resolvedStartTs = jadwalMulaiAt;
+  } else if (jadwalMulaiAt != null) {
+    resolvedStartTs = Timestamp.fromMillis(toTimestampMillis(jadwalMulaiAt));
+  } else {
+    const startDate = buildScheduleTimestampFromDateAndTime(cleanDate, jamMulai, referenceDate);
+    if (startDate) {
+      resolvedStartTs = Timestamp.fromDate(startDate);
+    }
+  }
+
+  let resolvedEndTs = null;
+  if (jadwalSelesaiAt instanceof Timestamp) {
+    resolvedEndTs = jadwalSelesaiAt;
+  } else if (jadwalSelesaiAt != null) {
+    resolvedEndTs = Timestamp.fromMillis(toTimestampMillis(jadwalSelesaiAt));
+  } else {
+    const endDate = buildScheduleTimestampFromDateAndTime(cleanDate, jamSelesai, referenceDate);
+    if (endDate) {
+      if (resolvedStartTs && endDate.getTime() <= resolvedStartTs.toMillis()) {
+        endDate.setTime(endDate.getTime() + 24 * 60 * 60 * 1000);
+      }
+      resolvedEndTs = Timestamp.fromDate(endDate);
+    }
+  }
+
+  return {
+    tanggalPraktikum: cleanDate,
+    jadwalMulaiAt: resolvedStartTs,
+    jadwalSelesaiAt: resolvedEndTs,
+  };
+};
+
+/**
+ * PURE HELPER: Memilih daftar peserta terdaftar yang wajib dicatat sebagai TIDAK_HADIR
+ * setelah sesi berakhir atau ditutup.
+ * Melewati peserta yang sudah memiliki catatan presensi (HADIR / TIDAK_HADIR)
+ * maupun peserta yang memiliki izin disetujui (status === 'approved').
+ *
+ * @param {Object} params
+ * @param {Object} params.session - Dokumen sesi praktikum
+ * @param {Object|null} [params.lab] - Dokumen laboratorium terkait sesi
+ * @param {Array<Object>} [params.existingAttendances=[]] - Dokumen presensi yang sudah ada pada sesi
+ * @param {Set<string>|Array<string>} [params.approvedLeaveStudentIds=[]] - Daftar UID dengan izin approved
+ * @returns {Array<{ studentId: string, studentName: string, studentNim: string, studentClass: string }>}
+ */
+export const selectAbsentCandidatesForSession = ({
+  session,
+  lab = null,
+  existingAttendances = [],
+  approvedLeaveStudentIds = [],
+} = {}) => {
+  if (!session) return [];
+
+  const attendedIds = new Set(
+    (existingAttendances || [])
+      .map((item) => String(item?.studentId || item?.praktikanId || '').trim())
+      .filter(Boolean)
+  );
+  const approvedSet =
+    approvedLeaveStudentIds instanceof Set
+      ? approvedLeaveStudentIds
+      : new Set((approvedLeaveStudentIds || []).map((id) => String(id).trim()).filter(Boolean));
+
+  const sessionClass = String(session.kelas || '').trim();
+  const candidateMap = new Map();
+
+  const registerCandidate = (rawMember) => {
+    const uid = String(rawMember?.uid || rawMember?.studentId || '').trim();
+    if (!uid) return;
+
+    const memberClass = String(rawMember?.kelas || rawMember?.studentClass || '').trim();
+    // Jika sesi spesifik kelas dan peserta memiliki kelas berbeda, lewati
+    if (sessionClass && memberClass && memberClass !== sessionClass) {
+      return;
+    }
+
+    if (!candidateMap.has(uid)) {
+      candidateMap.set(uid, {
+        studentId: uid,
+        studentName: String(rawMember?.nama || rawMember?.studentName || 'Praktikan').trim(),
+        studentNim: String(rawMember?.nomorInduk || rawMember?.nim || rawMember?.studentNim || '-').trim(),
+        studentClass: memberClass || sessionClass || '-',
+      });
+    }
+  };
+
+  if (Array.isArray(session.daftarPeserta)) {
+    session.daftarPeserta.forEach(registerCandidate);
+  }
+  if (Array.isArray(lab?.studentMembers)) {
+    lab.studentMembers.forEach(registerCandidate);
+  }
+
+  return Array.from(candidateMap.values()).filter(
+    (candidate) => !attendedIds.has(candidate.studentId) && !approvedSet.has(candidate.studentId)
+  );
+};
 
 /**
  * Memeriksa apakah akun Asprak/Asisten berhak mengelola sesi pada laboratorium tertentu.
@@ -191,16 +326,57 @@ export const createSession = async (sessionData) => {
       );
     }
 
+    const pertemuanPerMinggu = Math.max(
+      1,
+      Math.round(Number(sessionData.pertemuanPerMinggu ?? selectedLab.pertemuanPerMinggu ?? 2) || 2)
+    );
+    const totalPertemuan = Math.max(
+      pertemuanPerMinggu,
+      Math.round(Number(sessionData.totalPertemuan ?? selectedLab.totalPertemuan ?? 12) || 12)
+    );
+    const pertemuanKe = Math.max(1, Math.round(Number(sessionData.pertemuanKe ?? 1) || 1));
+    const mingguKe = Math.max(
+      1,
+      Math.round(
+        Number(sessionData.mingguKe ?? Math.ceil(pertemuanKe / pertemuanPerMinggu)) || 1
+      )
+    );
+    const jamMulai = sessionData.jamMulai || '08:00';
+    const jamSelesai = sessionData.jamSelesai || '10:30';
+    const scheduleFields = buildSessionScheduleFields({
+      tanggalPraktikum: sessionData.tanggalPraktikum,
+      jamMulai,
+      jamSelesai,
+      jadwalMulaiAt: sessionData.jadwalMulaiAt,
+      jadwalSelesaiAt: sessionData.jadwalSelesaiAt,
+    });
+
+    const defaultPeserta =
+      Array.isArray(sessionData.daftarPeserta) && sessionData.daftarPeserta.length > 0
+        ? sessionData.daftarPeserta
+        : (selectedLab.studentMembers || []).filter(
+            (member) => !member.kelas || member.kelas === sessionData.kelas.trim()
+          );
+
     const payload = {
-      kodeMataKuliah: sessionData.kodeMataKuliah || 'PPK-2026',
+      kodeMataKuliah: sessionData.kodeMataKuliah || selectedLab.courseCode || 'PPK-2026',
       namaPraktikum: sessionData.namaPraktikum.trim(),
       topikMateri: sessionData.topikMateri ? sessionData.topikMateri.trim() : 'Praktikum Umum',
       kelas: sessionData.kelas.trim(),
       labId: selectedLab.id,
       ruangLab: selectedLab.name,
       hari: sessionData.hari || 'Senin',
-      jamMulai: sessionData.jamMulai || '08:00',
-      jamSelesai: sessionData.jamSelesai || '10:30',
+      jamMulai,
+      jamSelesai,
+      // Skema baru penjadwalan multi-pertemuan per minggu & batas waktu pasti
+      pertemuanKe,
+      mingguKe,
+      pertemuanPerMinggu,
+      totalPertemuan,
+      tanggalPraktikum: scheduleFields.tanggalPraktikum,
+      jadwalMulaiAt: scheduleFields.jadwalMulaiAt,
+      jadwalSelesaiAt: scheduleFields.jadwalSelesaiAt,
+      autoClosedAt: null,
       gracePeriodMinutes: Number(sessionData.gracePeriodMinutes ?? selectedLab.gracePeriodMinutes ?? 15),
       lateFineAmount: Number(sessionData.lateFineAmount ?? selectedLab.lateFineAmount ?? 10000),
       namaAsisten: sessionData.namaAsisten?.trim() || 'Asisten Praktikum',
@@ -210,9 +386,7 @@ export const createSession = async (sessionData) => {
       catatanPembuka: '',
       waktuBuka: null,
       waktuTutup: null,
-      daftarPeserta: Array.isArray(sessionData.daftarPeserta)
-        ? sessionData.daftarPeserta
-        : [],
+      daftarPeserta: defaultPeserta,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -279,6 +453,37 @@ export const updateSession = async (sessionId, updateData) => {
       }
       sanitizedUpdate.labId = selectedLab.id;
       sanitizedUpdate.ruangLab = selectedLab.name;
+      if (sanitizedUpdate.pertemuanPerMinggu == null) {
+        sanitizedUpdate.pertemuanPerMinggu = selectedLab.pertemuanPerMinggu ?? 2;
+      }
+      if (sanitizedUpdate.totalPertemuan == null) {
+        sanitizedUpdate.totalPertemuan = selectedLab.totalPertemuan ?? 12;
+      }
+    }
+
+    // Sinkronkan ulang jadwalMulaiAt & jadwalSelesaiAt saat jam atau tanggal praktik diubah
+    if (
+      sanitizedUpdate.jamMulai ||
+      sanitizedUpdate.jamSelesai ||
+      sanitizedUpdate.tanggalPraktikum
+    ) {
+      const existingSnap = await getDoc(doc(db, COLLECTIONS.SESSIONS, sessionId));
+      const existingData = existingSnap.exists() ? existingSnap.data() : {};
+      const scheduleFields = buildSessionScheduleFields({
+        tanggalPraktikum: sanitizedUpdate.tanggalPraktikum ?? existingData.tanggalPraktikum,
+        jamMulai: sanitizedUpdate.jamMulai ?? existingData.jamMulai,
+        jamSelesai: sanitizedUpdate.jamSelesai ?? existingData.jamSelesai,
+      });
+      sanitizedUpdate.tanggalPraktikum = scheduleFields.tanggalPraktikum;
+      sanitizedUpdate.jadwalMulaiAt = scheduleFields.jadwalMulaiAt;
+      sanitizedUpdate.jadwalSelesaiAt = scheduleFields.jadwalSelesaiAt;
+    }
+
+    if (sanitizedUpdate.pertemuanKe != null) {
+      sanitizedUpdate.pertemuanKe = Math.max(1, Math.round(Number(sanitizedUpdate.pertemuanKe) || 1));
+    }
+    if (sanitizedUpdate.mingguKe != null) {
+      sanitizedUpdate.mingguKe = Math.max(1, Math.round(Number(sanitizedUpdate.mingguKe) || 1));
     }
 
     const docRef = doc(db, COLLECTIONS.SESSIONS, sessionId);
@@ -376,7 +581,248 @@ export const openSession = async (sessionId, catatan = '') => {
 };
 
 /**
- * Menutup sesi praktikum dan mengunci presensi (SRS-FT-02 & SRS-FT-04)
+ * Mencatat status baru TIDAK_HADIR (ABSENT) secara idempoten untuk peserta sesi
+ * yang tidak melakukan presensi dan tidak memiliki izin disetujui setelah sesi berakhir/ditutup.
+ *
+ * @param {Object} sessionData - Dokumen sesi (wajib memuat id)
+ * @param {Object} [options]
+ * @param {Object|null} [options.lab] - Dokumen lab terkait (opsional; diambil otomatis jika kosong)
+ * @param {'system_auto_close'|'asisten_close'} [options.recordedBy='system_auto_close']
+ * @param {Object|null} [options.targetStudent] - Jika diisi (konteks praktikan), hanya cek & catat untuk 1 praktikan tersebut
+ * @returns {Promise<{ recordedCount: number, skippedCount: number }>}
+ */
+export const recordAbsentStudentsForSession = async (
+  sessionData,
+  { lab = null, recordedBy = 'system_auto_close', targetStudent = null } = {}
+) => {
+  if (!sessionData?.id) {
+    return { recordedCount: 0, skippedCount: 0 };
+  }
+
+  const sessionId = sessionData.id;
+  const now = new Date();
+  const tanggalStr = sessionData.tanggalPraktikum || formatDateToWibIso(now);
+
+  // Jalur khusus praktikan: hanya cek & catat ketidakhadiran dirinya sendiri jika belum hadir/izin
+  if (targetStudent?.uid) {
+    const attendanceDocId = `${sessionId}_${targetStudent.uid}`;
+    const attendanceRef = doc(db, COLLECTIONS.ATTENDANCES, attendanceDocId);
+    const existingSnap = await getDoc(attendanceRef);
+    if (existingSnap.exists()) {
+      return { recordedCount: 0, skippedCount: 1 };
+    }
+
+    try {
+      const leaveSnap = await getDoc(doc(db, COLLECTIONS.LEAVE_REQUESTS, attendanceDocId));
+      if (leaveSnap.exists() && leaveSnap.data()?.status === 'approved') {
+        return { recordedCount: 0, skippedCount: 1 };
+      }
+    } catch (_leaveErr) {
+      // Lanjutkan jika dokumen izin belum ada atau tidak dapat diakses
+    }
+
+    await setDoc(attendanceRef, {
+      id: attendanceDocId,
+      sessionId,
+      namaPraktikum: sessionData.namaPraktikum || 'Praktikum',
+      topikMateri: sessionData.topikMateri || '',
+      studentId: targetStudent.uid,
+      studentName: targetStudent.nama || 'Praktikan',
+      studentNim: targetStudent.nomorInduk || '-',
+      studentClass: targetStudent.kelas || sessionData.kelas || '-',
+      statusKehadiran: 'TIDAK_HADIR',
+      isLate: false,
+      lateMinutes: 0,
+      attendancePunctuality: 'ABSENT',
+      recordedBy,
+      catatan: 'Sesi telah berakhir tanpa presensi maupun izin disetujui.',
+      timestamp: serverTimestamp(),
+      waktuPresensi: 'Tidak Hadir',
+      tanggal: tanggalStr,
+      labId: sessionData.labId || '',
+      location: null,
+      locationAccuracyMeters: null,
+      distanceMeters: null,
+      locationCapturedAt: null,
+    });
+
+    return { recordedCount: 1, skippedCount: 0 };
+  }
+
+  // Jalur Asisten / Aslab: proses seluruh peserta terdaftar pada sesi/lab
+  const resolvedLab = lab || (sessionData.labId ? await getLabById(sessionData.labId) : null);
+  const existingAttendancesSnap = await getDocs(
+    query(collection(db, COLLECTIONS.ATTENDANCES), where('sessionId', '==', sessionId))
+  );
+  const existingAttendances = existingAttendancesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  const approvedLeaveIds = new Set();
+  try {
+    const leaveSnap = await getDocs(
+      query(collection(db, COLLECTIONS.LEAVE_REQUESTS), where('sessionId', '==', sessionId))
+    );
+    leaveSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (data?.status === 'approved' && data?.studentId) {
+        approvedLeaveIds.add(String(data.studentId).trim());
+      }
+    });
+  } catch (leaveErr) {
+    console.warn('[recordAbsentStudentsForSession] Gagal membaca leave_requests:', leaveErr);
+  }
+
+  const absentCandidates = selectAbsentCandidatesForSession({
+    session: sessionData,
+    lab: resolvedLab,
+    existingAttendances,
+    approvedLeaveStudentIds: approvedLeaveIds,
+  });
+
+  let recordedCount = 0;
+  let skippedCount = existingAttendances.length;
+
+  for (const candidate of absentCandidates) {
+    const attendanceDocId = `${sessionId}_${candidate.studentId}`;
+    const attendanceRef = doc(db, COLLECTIONS.ATTENDANCES, attendanceDocId);
+    try {
+      await setDoc(attendanceRef, {
+        id: attendanceDocId,
+        sessionId,
+        namaPraktikum: sessionData.namaPraktikum || 'Praktikum',
+        topikMateri: sessionData.topikMateri || '',
+        studentId: candidate.studentId,
+        studentName: candidate.studentName,
+        studentNim: candidate.studentNim,
+        studentClass: candidate.studentClass,
+        statusKehadiran: 'TIDAK_HADIR',
+        isLate: false,
+        lateMinutes: 0,
+        attendancePunctuality: 'ABSENT',
+        recordedBy,
+        catatan: 'Dicatat otomatis tidak hadir setelah jadwal sesi berakhir.',
+        timestamp: serverTimestamp(),
+        waktuPresensi: 'Tidak Hadir',
+        tanggal: tanggalStr,
+        labId: sessionData.labId || '',
+        location: null,
+        locationAccuracyMeters: null,
+        distanceMeters: null,
+        locationCapturedAt: null,
+      });
+      recordedCount += 1;
+    } catch (writeErr) {
+      // Abaikan jika sudah ada dokumen presensi atau tidak memenuhi aturan (idempoten)
+      skippedCount += 1;
+      console.warn(
+        `[recordAbsentStudentsForSession] Melewati pencatatan TIDAK_HADIR untuk ${attendanceDocId}:`,
+        writeErr?.message || writeErr
+      );
+    }
+  }
+
+  return { recordedCount, skippedCount };
+};
+
+/**
+ * Menutup sesi secara otomatis jika waktu saat ini sudah melewati jadwalSelesaiAt,
+ * lalu mencatat data TIDAK_HADIR bagi peserta yang tidak presensi.
+ *
+ * @param {Object} sessionData - Dokumen sesi lengkap beserta id
+ * @param {Object} [options]
+ * @returns {Promise<{ closed: boolean, recordedCount: number }>}
+ */
+export const autoCloseExpiredSessionAndRecordAbsences = async (
+  sessionData,
+  { lab = null, isAsistenUser = false, currentUserProfile = null } = {}
+) => {
+  if (!sessionData?.id || !isSessionScheduleExpired(sessionData)) {
+    return { closed: false, recordedCount: 0 };
+  }
+
+  if (inFlightAutoCloseSessionIds.has(sessionData.id)) {
+    return { closed: false, recordedCount: 0 };
+  }
+
+  inFlightAutoCloseSessionIds.add(sessionData.id);
+  try {
+    let closed = false;
+    // 1. Jika status di Firestore masih DIBUKA, tutup otomatis menjadi SELESAI
+    if (sessionData.status === 'open' && sessionData.statusSesi === 'DIBUKA') {
+      const docRef = doc(db, COLLECTIONS.SESSIONS, sessionData.id);
+      await updateDoc(docRef, {
+        status: 'closed',
+        statusSesi: 'SELESAI',
+        waktuTutup: serverTimestamp(),
+        autoClosedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      closed = true;
+    }
+
+    // 2. Catat TIDAK_HADIR untuk peserta yang tidak presensi dan tidak berizin disetujui
+    let recordedCount = 0;
+    if (isAsistenUser) {
+      const result = await recordAbsentStudentsForSession(
+        { ...sessionData, status: 'closed', statusSesi: 'SELESAI' },
+        { lab, recordedBy: 'system_auto_close' }
+      );
+      recordedCount = result.recordedCount;
+    } else if (
+      currentUserProfile?.uid &&
+      (!sessionData.kelas || !currentUserProfile.kelas || sessionData.kelas === currentUserProfile.kelas)
+    ) {
+      const result = await recordAbsentStudentsForSession(
+        { ...sessionData, status: 'closed', statusSesi: 'SELESAI' },
+        { recordedBy: 'system_auto_close', targetStudent: currentUserProfile }
+      );
+      recordedCount = result.recordedCount;
+    }
+
+    return { closed, recordedCount };
+  } catch (error) {
+    console.warn(
+      `[autoCloseExpiredSessionAndRecordAbsences] Gagal auto-close sesi ${sessionData.id}:`,
+      error?.message || error
+    );
+    return { closed: false, recordedCount: 0 };
+  } finally {
+    inFlightAutoCloseSessionIds.delete(sessionData.id);
+  }
+};
+
+/**
+ * Memindai daftar sesi dan menjalankan penutupan otomatis + pencatatan TIDAK_HADIR
+ * pada sesi yang telah melewati jadwalSelesaiAt.
+ *
+ * @param {Array<Object>} sessions
+ * @param {Object} [options]
+ */
+export const syncExpiredSessions = async (
+  sessions = [],
+  { labs = [], isAsistenUser = false, currentUserProfile = null } = {}
+) => {
+  if (!Array.isArray(sessions) || sessions.length === 0) return;
+
+  const labMap = new Map((labs || []).map((lab) => [lab.id, lab]));
+  const expiredCandidates = sessions.filter((session) => {
+    if (!isSessionScheduleExpired(session)) return false;
+    // Proses sesi yang masih open di DB agar segera berubah menjadi SELESAI,
+    // atau sesi yang baru saja selesai (untuk melengkapi pencatatan TIDAK_HADIR bagi praktikan terkait)
+    return session.status === 'open' || session.statusSesi === 'DIBUKA';
+  });
+
+  for (const session of expiredCandidates) {
+    await autoCloseExpiredSessionAndRecordAbsences(session, {
+      lab: labMap.get(session.labId) || null,
+      isAsistenUser,
+      currentUserProfile,
+    });
+  }
+};
+
+/**
+ * Menutup sesi praktikum dan mengunci presensi (SRS-FT-02 & SRS-FT-04).
+ * Sekaligus mencatat TIDAK_HADIR untuk peserta terdaftar yang tidak presensi dan tidak berizin disetujui.
  */
 export const closeSession = async (sessionId) => {
   try {
@@ -386,9 +832,9 @@ export const closeSession = async (sessionId) => {
       throw new Error('Sesi praktikum tidak ditemukan');
     }
 
-    const sessionData = sessionSnapshot.data();
+    const sessionData = { id: sessionSnapshot.id, ...sessionSnapshot.data() };
     // Validasi transisi: hanya sesi berstatus DIBUKA yang dapat ditutup menjadi SELESAI
-    if (!isSessionOpenForAttendance(sessionData)) {
+    if (!(sessionData.status === 'open' && sessionData.statusSesi === 'DIBUKA')) {
       throw new Error('Sesi praktikum sudah ditutup atau belum dibuka.');
     }
 
@@ -398,7 +844,24 @@ export const closeSession = async (sessionId) => {
       waktuTutup: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return { success: true, message: 'Sesi praktikum berhasil ditutup' };
+
+    // Catat TIDAK_HADIR secara non-blocking untuk peserta yang belum hadir & tidak punya izin approved
+    const absentResult = await recordAbsentStudentsForSession(
+      { ...sessionData, status: 'closed', statusSesi: 'SELESAI' },
+      { recordedBy: 'asisten_close' }
+    ).catch((err) => {
+      console.warn('[closeSession] Gagal mencatat TIDAK_HADIR otomatis:', err);
+      return { recordedCount: 0, skippedCount: 0 };
+    });
+
+    return {
+      success: true,
+      absentRecordedCount: absentResult.recordedCount,
+      message:
+        absentResult.recordedCount > 0
+          ? `Sesi praktikum berhasil ditutup. ${absentResult.recordedCount} peserta tanpa presensi dicatat TIDAK HADIR.`
+          : 'Sesi praktikum berhasil ditutup',
+    };
   } catch (error) {
     console.error('Error closeSession:', error);
     const friendlyMessage = error?.code === 'permission-denied'
@@ -472,9 +935,29 @@ export const submitAttendance = async ({
     if (!sessionSnap.exists()) {
       throw new Error('Sesi praktikum tidak ditemukan di sistem');
     }
-    const sessionData = sessionSnap.data();
-    // Validasi ketat status === 'open' && statusSesi === 'DIBUKA' agar selaras dengan Firestore Rules
-    const isSesiOpen = isSessionOpenForAttendance(sessionData);
+    const sessionData = { id: sessionSnap.id, ...sessionSnap.data() };
+    const now = new Date();
+
+    // 1a. Jika jadwal sesi telah melewati jadwalSelesaiAt, tutup sesi otomatis & tolak presensi
+    if (isSessionScheduleExpired(sessionData, now)) {
+      void autoCloseExpiredSessionAndRecordAbsences(sessionData, {
+        isAsistenUser: false,
+        currentUserProfile: {
+          uid: studentId,
+          nama: studentName,
+          nomorInduk: studentNim,
+          kelas: studentClass || sessionData.kelas,
+        },
+      });
+      return {
+        success: false,
+        message:
+          'Presensi ditolak: Jadwal sesi praktikum telah selesai. Sesi ditutup otomatis dan status Anda dicatat TIDAK HADIR.',
+      };
+    }
+
+    // 1b. Validasi ketat status === 'open' && statusSesi === 'DIBUKA' agar selaras dengan Firestore Rules
+    const isSesiOpen = isSessionOpenForAttendance(sessionData, now);
 
     if (!isSesiOpen) {
       const isInconsistentStatus =
@@ -563,23 +1046,15 @@ export const submitAttendance = async ({
     const attendanceDocId = `${sessionId}_${studentId}`;
     const attendanceDocRef = doc(db, COLLECTIONS.ATTENDANCES, attendanceDocId);
 
-    const now = new Date();
     const jamStr = String(now.getHours()).padStart(2, '0');
     const menitStr = String(now.getMinutes()).padStart(2, '0');
     const detikStr = String(now.getSeconds()).padStart(2, '0');
     const waktuPresensiStr = `${jamStr}:${menitStr}:${detikStr} WIB`;
 
-    // 4. Evaluasi toleransi keterlambatan (Grace Period - SRS-FT-21)
-    let sessionStartTime = sessionData.waktuBuka;
-    if (!sessionStartTime && sessionData.jamMulai) {
-      const parts = String(sessionData.jamMulai).split(':').map(Number);
-      const startCandidate = new Date();
-      startCandidate.setHours(parts[0] || 8, parts[1] || 0, 0, 0);
-      sessionStartTime = startCandidate;
-    }
-    if (!sessionStartTime) {
-      sessionStartTime = now;
-    }
+    // 4. Evaluasi toleransi keterlambatan berbasis JADWAL MULAI (+15 menit setelah jadwal dimulai)
+    // Prioritas: jadwalMulaiAt -> (tanggalPraktikum + jamMulai) -> waktuBuka -> now
+    const scheduleBounds = parseSessionScheduleBounds(sessionData, now);
+    const sessionStartTime = scheduleBounds.startMs != null ? new Date(scheduleBounds.startMs) : now;
 
     const gracePeriodMinutes = Number(
       sessionData.gracePeriodMinutes ?? labData.gracePeriodMinutes ?? 15
@@ -607,10 +1082,11 @@ export const submitAttendance = async ({
       isLate: lateness.isLate,
       lateMinutes: lateness.lateMinutes,
       attendancePunctuality: lateness.attendancePunctuality,
+      recordedBy: 'student',
       catatan: catatan ? catatan.trim() : '',
       timestamp: serverTimestamp(),
       waktuPresensi: waktuPresensiStr,
-      tanggal: now.toISOString().split('T')[0],
+      tanggal: formatDateToWibIso(now),
       labId: sessionData.labId,
       location: new GeoPoint(validatedLocation.latitude, validatedLocation.longitude),
       locationAccuracyMeters,

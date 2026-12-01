@@ -4,17 +4,17 @@ Folder ini berisi skrip seeding modular untuk seluruh koleksi Cloud Firestore pa
 
 ## Daftar Skrip
 
-| Skrip | Perintah npm | Koleksi Firestore |
-|---|---|---|
-| `seeder/seed-users.mjs` | `npm run seed:users` | `users` *(+ Firebase Auth dengan `--with-auth`)* |
-| `seeder/seed-labs.mjs` | `npm run seed:labs` | `labs` |
-| `seeder/seed-sessions.mjs` | `npm run seed:sessions` | `sessions` |
-| `seeder/seed-attendances.mjs` | `npm run seed:attendances` | `attendances` |
-| `seeder/seed-leave-requests.mjs` | `npm run seed:leaves` | `leave_requests` |
-| `seeder/seed-fines.mjs` | `npm run seed:fines` | `fines` |
-| `seeder/seed-payment-transactions.mjs` | `npm run seed:payments` | `payment_transactions` |
-| `seeder/seed-push-tokens.mjs` | `npm run seed:push-tokens` | `users/{uid}/push_tokens` & `device_push_tokens` |
-| `seeder/seed-all.mjs` | `npm run seed:all` | Seluruh 8 kelompok koleksi berurutan |
+| Skrip | Perintah npm | Koleksi Firestore | Isi Fixture Utama |
+|---|---|---|---|
+| `seeder/seed-users.mjs` | `npm run seed:users` | `users` *(+ Firebase Auth dengan `--with-auth`)* | 7 akun (1 Aslab, 1 Asprak, 3 Praktikan kelas A, 2 Praktikan kelas B) |
+| `seeder/seed-labs.mjs` | `npm run seed:labs` | `labs` | 2 lab dengan `pertemuanPerMinggu: 2`, `totalPertemuan: 12`, dan `jadwalMingguan` |
+| `seeder/seed-sessions.mjs` | `npm run seed:sessions` | `sessions` | 5 sesi multi-pertemuan lintas minggu lengkap dengan `jadwalMulaiAt`, `jadwalSelesaiAt`, dan `autoClosedAt` |
+| `seeder/seed-attendances.mjs` | `npm run seed:attendances` | `attendances` | 5 catatan mencakup `HADIR (ON_TIME)`, `HADIR (LATE >15 mnt pasca mulai)`, dan `TIDAK_HADIR (ABSENT)` |
+| `seeder/seed-leave-requests.mjs` | `npm run seed:leaves` | `leave_requests` | 3 pengajuan izin (`pending`, `approved`, `rejected`) |
+| `seeder/seed-fines.mjs` | `npm run seed:fines` | `fines` | 3 tagihan denda (`pending`, `success`, `failed`) |
+| `seeder/seed-payment-transactions.mjs` | `npm run seed:payments` | `payment_transactions` | 3 transaksi Xendit Test Mode yang merujuk pada `fines` |
+| `seeder/seed-push-tokens.mjs` | `npm run seed:push-tokens` | `users/{uid}/push_tokens` & `device_push_tokens` | 4 dokumen token perangkat (2 pengguna × 2 koleksi) |
+| `seeder/seed-all.mjs` | `npm run seed:all` | Seluruh 8 kelompok koleksi berurutan | Total 32 dokumen terelasi |
 
 ## Flag CLI
 

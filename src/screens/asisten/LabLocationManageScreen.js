@@ -24,6 +24,9 @@ const EMPTY_FORM = {
   radiusMeters: '50',
   gracePeriodMinutes: '15',
   lateFineAmount: '10000',
+  // Konfigurasi default multi-pertemuan per minggu praktikum
+  pertemuanPerMinggu: '2',
+  totalPertemuan: '12',
 };
 
 export default function LabLocationManageScreen() {
@@ -75,6 +78,8 @@ export default function LabLocationManageScreen() {
       radiusMeters: String(lab.radiusMeters ?? 50),
       gracePeriodMinutes: String(lab.gracePeriodMinutes ?? 15),
       lateFineAmount: String(lab.lateFineAmount ?? 10000),
+      pertemuanPerMinggu: String(lab.pertemuanPerMinggu ?? 2),
+      totalPertemuan: String(lab.totalPertemuan ?? 12),
     });
     // Otomatis scroll ke formulir di atas agar pengguna langsung melihat mode ubah
     setTimeout(() => {
@@ -270,6 +275,25 @@ export default function LabLocationManageScreen() {
             onChangeText={(value) => updateForm('lateFineAmount', value)}
           />
         </View>
+        {/* Konfigurasi jumlah pertemuan per minggu & total pertemuan praktikum */}
+        <View style={styles.coordinateRow}>
+          <TextInput
+            style={[styles.input, styles.flexInput, { color: tema.textPrimary, borderColor: tema.border }]}
+            placeholder="Pertemuan / minggu (cth: 2)"
+            keyboardType="number-pad"
+            placeholderTextColor={tema.textMuted}
+            value={form.pertemuanPerMinggu}
+            onChangeText={(value) => updateForm('pertemuanPerMinggu', value)}
+          />
+          <TextInput
+            style={[styles.input, styles.flexInput, { color: tema.textPrimary, borderColor: tema.border }]}
+            placeholder="Total pertemuan (cth: 12)"
+            keyboardType="number-pad"
+            placeholderTextColor={tema.textMuted}
+            value={form.totalPertemuan}
+            onChangeText={(value) => updateForm('totalPertemuan', value)}
+          />
+        </View>
         <TouchableOpacity style={[styles.outlineButton, { borderColor: tema.accent }]} onPress={fillCurrentLocation} disabled={isLocating}>
           {isLocating ? <ActivityIndicator color={tema.accent} /> : <Ionicons name="locate-outline" size={18} color={tema.accent} />}
           <Text style={[styles.outlineButtonText, { color: tema.accent }]}>Gunakan Lokasi Perangkat</Text>
@@ -321,7 +345,10 @@ export default function LabLocationManageScreen() {
               </Text>
               {lab.address ? <Text style={[styles.address, { color: tema.textSecondary }]}>{lab.address}</Text> : null}
               <Text style={[styles.policy, { color: tema.textSecondary }]}>
-                Radius {lab.radiusMeters} m · Grace period {lab.gracePeriodMinutes} menit · Denda Rp {Number(lab.lateFineAmount || 0).toLocaleString('id-ID')}
+                Radius {lab.radiusMeters} m · Toleransi {lab.gracePeriodMinutes} mnt · Denda Rp {Number(lab.lateFineAmount || 0).toLocaleString('id-ID')}
+              </Text>
+              <Text style={[styles.policy, { color: tema.accent, fontWeight: '700' }]}>
+                Jadwal: {lab.pertemuanPerMinggu ?? 2} pertemuan/minggu · Total {lab.totalPertemuan ?? 12} pertemuan
               </Text>
               <View style={styles.memberSummary}>
                 <Text style={[styles.memberCount, { color: tema.textPrimary }]}>{lab.studentMembers?.length || 0} Praktikan</Text>

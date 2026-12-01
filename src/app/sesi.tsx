@@ -10,7 +10,7 @@
  * @author Farrel (feature/lab-attendance-firestore)
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -35,7 +35,12 @@ import {
   canAsprakManageLab,
   filterSessionsForAsprak,
   isSessionOpenForAttendance,
+  syncExpiredSessions,
 } from '@/services/firestoreService';
+import {
+  formatDateToWibIso,
+  resolveEffectiveSessionStatus,
+} from '@/services/fineService';
 
 export default function SesiScreen(): React.JSX.Element {
   const router = useRouter();
@@ -61,13 +66,21 @@ export default function SesiScreen(): React.JSX.Element {
   const [formHari, setFormHari] = useState<string>('Senin');
   const [formJamMulai, setFormJamMulai] = useState<string>('08:00');
   const [formJamSelesai, setFormJamSelesai] = useState<string>('10:30');
+  // Field skema baru: urutan pertemuan, minggu, dan tanggal pelaksanaan
+  const [formPertemuanKe, setFormPertemuanKe] = useState<string>('1');
+  const [formMingguKe, setFormMingguKe] = useState<string>('1');
+  const [formTanggalPraktikum, setFormTanggalPraktikum] = useState<string>(() => formatDateToWibIso());
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   // Form buka sesi
   const [openCatatan, setOpenCatatan] = useState<string>('');
 
   // Hook real-time attendance Firestore
   const attendanceHook: any = useAttendance(selectedSessionId);
-  const sessions: any[] = attendanceHook.sessions || [];
+  const sessions: any[] = useMemo(
+    () => (Array.isArray(attendanceHook.sessions) ? attendanceHook.sessions : []),
+    [attendanceHook.sessions]
+  );
   const attendances: any[] = attendanceHook.attendances || [];
   const loading: boolean = attendanceHook.loading;
   const error: string | null = attendanceHook.error;
@@ -89,6 +102,20 @@ export default function SesiScreen(): React.JSX.Element {
     );
     return unsubscribe;
   }, []);
+
+  // Ticker 30 detik & sinkronisasi auto-close sesi kedaluwarsa + pencatatan TIDAK_HADIR oleh Asisten
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!sessions.length) return;
+    void syncExpiredSessions(sessions, {
+      labs: activeLabs,
+      isAsistenUser: true,
+    });
+  }, [sessions, activeLabs, nowTick]);
 
   // Ref ScrollView modal (menggunakan ComponentRef untuk kompatibilitas React Native 0.88)
   // agar input yang difokuskan otomatis digulir ke atas soft keyboard
@@ -135,6 +162,12 @@ export default function SesiScreen(): React.JSX.Element {
     }
 
     const selectedLab = activeLabs.find((lab) => lab.id === formLabId);
+    const parsedPertemuan = Math.max(1, parseInt(formPertemuanKe, 10) || 1);
+    const labPertemuanPerMinggu = selectedLab?.pertemuanPerMinggu ?? 2;
+    const parsedMinggu = Math.max(
+      1,
+      parseInt(formMingguKe, 10) || Math.ceil(parsedPertemuan / labPertemuanPerMinggu)
+    );
 
     const payload = {
       kodeMataKuliah: formKode.trim(),
@@ -146,6 +179,11 @@ export default function SesiScreen(): React.JSX.Element {
       hari: formHari.trim(),
       jamMulai: formJamMulai.trim(),
       jamSelesai: formJamSelesai.trim(),
+      pertemuanKe: parsedPertemuan,
+      mingguKe: parsedMinggu,
+      pertemuanPerMinggu: labPertemuanPerMinggu,
+      totalPertemuan: selectedLab?.totalPertemuan ?? 12,
+      tanggalPraktikum: formTanggalPraktikum.trim() || formatDateToWibIso(),
       gracePeriodMinutes: selectedLab?.gracePeriodMinutes ?? 15,
       lateFineAmount: selectedLab?.lateFineAmount ?? 10000,
       namaAsisten: userProfile.nama,
@@ -182,6 +220,9 @@ export default function SesiScreen(): React.JSX.Element {
     setFormHari(sesi.hari || 'Senin');
     setFormJamMulai(sesi.jamMulai || '08:00');
     setFormJamSelesai(sesi.jamSelesai || '10:30');
+    setFormPertemuanKe(String(sesi.pertemuanKe ?? 1));
+    setFormMingguKe(String(sesi.mingguKe ?? 1));
+    setFormTanggalPraktikum(sesi.tanggalPraktikum || formatDateToWibIso());
     setModalEditVisible(true);
   };
 
@@ -194,6 +235,12 @@ export default function SesiScreen(): React.JSX.Element {
     }
 
     const selectedLab = activeLabs.find((lab) => lab.id === formLabId);
+    const parsedPertemuan = Math.max(1, parseInt(formPertemuanKe, 10) || 1);
+    const labPertemuanPerMinggu = selectedLab?.pertemuanPerMinggu ?? targetSessionToEdit.pertemuanPerMinggu ?? 2;
+    const parsedMinggu = Math.max(
+      1,
+      parseInt(formMingguKe, 10) || Math.ceil(parsedPertemuan / labPertemuanPerMinggu)
+    );
 
     const updatePayload = {
       kodeMataKuliah: formKode.trim(),
@@ -205,6 +252,11 @@ export default function SesiScreen(): React.JSX.Element {
       hari: formHari.trim(),
       jamMulai: formJamMulai.trim(),
       jamSelesai: formJamSelesai.trim(),
+      pertemuanKe: parsedPertemuan,
+      mingguKe: parsedMinggu,
+      pertemuanPerMinggu: labPertemuanPerMinggu,
+      totalPertemuan: selectedLab?.totalPertemuan ?? targetSessionToEdit.totalPertemuan ?? 12,
+      tanggalPraktikum: formTanggalPraktikum.trim() || formatDateToWibIso(),
     };
 
     const res = await handleUpdateSession(targetSessionToEdit.id, updatePayload);
@@ -346,15 +398,21 @@ export default function SesiScreen(): React.JSX.Element {
                 onPress={() => {
                   // Pilih laboratorium pertama yang memang berhak dikelola akun Asprak saat ini
                   const defaultLab = manageableLabs[0] || null;
-                  setFormKode('PPK-2026');
-                  setFormNamaPraktikum('');
+                  const nextPertemuan =
+                    displayedSessions.filter((s: any) => s.labId === defaultLab?.id).length + 1;
+                  const perMinggu = defaultLab?.pertemuanPerMinggu ?? 2;
+                  setFormKode(defaultLab?.courseCode || 'PPK-2026');
+                  setFormNamaPraktikum(defaultLab?.courseName ? `Praktikum ${defaultLab.courseName}` : '');
                   setFormTopik('');
                   setFormKelas('A');
                   setFormRuangLab(defaultLab?.name || '');
                   setFormLabId(defaultLab?.id || '');
-                  setFormHari('Senin');
-                  setFormJamMulai('08:00');
-                  setFormJamSelesai('10:30');
+                  setFormHari(defaultLab?.jadwalMingguan?.[0]?.hari || 'Senin');
+                  setFormJamMulai(defaultLab?.jadwalMingguan?.[0]?.jamMulai || '08:00');
+                  setFormJamSelesai(defaultLab?.jadwalMingguan?.[0]?.jamSelesai || '10:30');
+                  setFormPertemuanKe(String(nextPertemuan));
+                  setFormMingguKe(String(Math.ceil(nextPertemuan / perMinggu)));
+                  setFormTanggalPraktikum(formatDateToWibIso());
                   setModalCreateVisible(true);
                 }}
               >
@@ -396,7 +454,30 @@ export default function SesiScreen(): React.JSX.Element {
                         </Text>
                       </View>
                       {attendances.map((item: any, idx: number) => {
-                        const isLate = Boolean(item.isLate || item.attendancePunctuality === 'LATE');
+                        const isAbsent =
+                          item.statusKehadiran === 'TIDAK_HADIR' ||
+                          item.attendancePunctuality === 'ABSENT';
+                        const isLate = !isAbsent && Boolean(item.isLate || item.attendancePunctuality === 'LATE');
+                        const badgeBg = isAbsent
+                          ? '#FEE2E2'
+                          : isLate
+                            ? '#FEF3C7'
+                            : (tema.statusHadirBg || '#DCFCE7');
+                        const badgeColor = isAbsent
+                          ? '#DC2626'
+                          : isLate
+                            ? '#D97706'
+                            : (tema.statusHadir || '#16A34A');
+                        const badgeIcon = isAbsent
+                          ? 'close-circle'
+                          : isLate
+                            ? 'alert-circle'
+                            : 'checkmark-circle';
+                        const badgeText = isAbsent
+                          ? 'TIDAK HADIR'
+                          : isLate
+                            ? `TERLAMBAT (+${item.lateMinutes || 1} mnt)`
+                            : 'TEPAT WAKTU';
                         return (
                           <View
                             key={item.id || item.studentId || idx}
@@ -417,31 +498,21 @@ export default function SesiScreen(): React.JSX.Element {
                             <View
                               style={[
                                 styles.punctualityBadge,
-                                {
-                                  backgroundColor: isLate
-                                    ? '#FEF3C7'
-                                    : (tema.statusHadirBg || '#DCFCE7'),
-                                },
+                                { backgroundColor: badgeBg },
                               ]}
                             >
                               <Ionicons
-                                name={isLate ? 'alert-circle' : 'checkmark-circle'}
+                                name={badgeIcon}
                                 size={13}
-                                color={isLate ? '#D97706' : (tema.statusHadir || '#16A34A')}
+                                color={badgeColor}
                               />
                               <Text
                                 style={[
                                   styles.punctualityBadgeText,
-                                  {
-                                    color: isLate
-                                      ? '#D97706'
-                                      : (tema.statusHadir || '#16A34A'),
-                                  },
+                                  { color: badgeColor },
                                 ]}
                               >
-                                {isLate
-                                  ? `TERLAMBAT (+${item.lateMinutes || 1} mnt)`
-                                  : 'TEPAT WAKTU'}
+                                {badgeText}
                               </Text>
                             </View>
                           </View>
@@ -472,10 +543,11 @@ export default function SesiScreen(): React.JSX.Element {
                 </View>
               ) : (
                 displayedSessions.map((sesi) => {
-                  // Gunakan isSessionOpenForAttendance dan bedakan status SELESAI vs DITUTUP agar selaras dengan Rules
-                  const isOpen = isSessionOpenForAttendance(sesi);
-                  const isFinished = sesi.statusSesi === 'SELESAI';
-                  const statusLabel = isOpen ? 'DIBUKA' : isFinished ? 'SELESAI' : 'DITUTUP';
+                  // Gunakan status efektif sesi (memperhitungkan penutupan otomatis setelah jadwalSelesaiAt)
+                  const effectiveStatus = resolveEffectiveSessionStatus(sesi, nowTick);
+                  const isOpen = isSessionOpenForAttendance(sesi, nowTick);
+                  const isFinished = effectiveStatus === 'SELESAI';
+                  const statusLabel = effectiveStatus;
                   const isSelected = activeSelectedSession?.id === sesi.id;
 
                   return (
@@ -539,7 +611,10 @@ export default function SesiScreen(): React.JSX.Element {
                           📍 {sesi.ruangLab}
                         </Text>
                         <Text style={[styles.metaText, { color: tema.textMuted }]}>
-                          🕒 {sesi.hari}, {sesi.jamMulai} - {sesi.jamSelesai} WIB
+                          🗓️ Pertemuan {sesi.pertemuanKe ?? 1}/{sesi.totalPertemuan ?? 12} (Minggu {sesi.mingguKe ?? 1} · {sesi.pertemuanPerMinggu ?? 2}x/minggu)
+                        </Text>
+                        <Text style={[styles.metaText, { color: tema.textMuted }]}>
+                          🕒 {sesi.hari}{sesi.tanggalPraktikum ? ` (${sesi.tanggalPraktikum})` : ''}, {sesi.jamMulai} - {sesi.jamSelesai} WIB
                         </Text>
                         <Text style={[styles.metaText, { color: tema.textMuted }]}>
                           👥 {sesi.daftarPeserta?.length || 0} Mahasiswa Terdaftar
@@ -711,14 +786,18 @@ export default function SesiScreen(): React.JSX.Element {
                   )}
                 </ScrollView>
 
-                {/* Kebijakan Grace Period & Denda Terpilih (SRS-FT-21) */}
+                {/* Kebijakan Grace Period, Denda & Pertemuan Mingguan (SRS-FT-21) */}
                 {formLabId ? (
                   <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
                     <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
                     <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
-                      Kebijakan: Toleransi keterlambatan{' '}
+                      Toleransi{' '}
                       <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
-                        {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} menit
+                        {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} mnt pasca mulai
+                      </Text>
+                      {' · '}
+                      <Text style={{ fontWeight: '700', color: tema.accent }}>
+                        {manageableLabs.find((l) => l.id === formLabId)?.pertemuanPerMinggu ?? 2}x/minggu
                       </Text>
                       {' · Denda '}
                       <Text style={{ fontWeight: '700', color: '#D97706' }}>
@@ -727,6 +806,36 @@ export default function SesiScreen(): React.JSX.Element {
                     </Text>
                   </View>
                 ) : null}
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Pertemuan ke- (cth: 1)"
+                    keyboardType="number-pad"
+                    placeholderTextColor={tema.textMuted}
+                    value={formPertemuanKe}
+                    onChangeText={setFormPertemuanKe}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Minggu ke- (cth: 1)"
+                    keyboardType="number-pad"
+                    placeholderTextColor={tema.textMuted}
+                    value={formMingguKe}
+                    onChangeText={setFormMingguKe}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                  />
+                </View>
+
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Tanggal Praktikum (YYYY-MM-DD)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formTanggalPraktikum}
+                  onChangeText={setFormTanggalPraktikum}
+                  onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                />
 
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TextInput
@@ -866,14 +975,18 @@ export default function SesiScreen(): React.JSX.Element {
                   )}
                 </ScrollView>
 
-                {/* Kebijakan Grace Period & Denda Terpilih (SRS-FT-21) */}
+                {/* Kebijakan Grace Period, Denda & Pertemuan Mingguan (SRS-FT-21) */}
                 {formLabId ? (
                   <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
                     <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
                     <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
-                      Kebijakan: Toleransi keterlambatan{' '}
+                      Toleransi{' '}
                       <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
-                        {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} menit
+                        {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} mnt pasca mulai
+                      </Text>
+                      {' · '}
+                      <Text style={{ fontWeight: '700', color: tema.accent }}>
+                        {manageableLabs.find((l) => l.id === formLabId)?.pertemuanPerMinggu ?? 2}x/minggu
                       </Text>
                       {' · Denda '}
                       <Text style={{ fontWeight: '700', color: '#D97706' }}>
@@ -898,6 +1011,59 @@ export default function SesiScreen(): React.JSX.Element {
                     placeholderTextColor={tema.textMuted}
                     value={formRuangLab}
                     editable={false}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Pertemuan ke-"
+                    keyboardType="number-pad"
+                    placeholderTextColor={tema.textMuted}
+                    value={formPertemuanKe}
+                    onChangeText={setFormPertemuanKe}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Minggu ke-"
+                    keyboardType="number-pad"
+                    placeholderTextColor={tema.textMuted}
+                    value={formMingguKe}
+                    onChangeText={setFormMingguKe}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                  />
+                </View>
+
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Tanggal Praktikum (YYYY-MM-DD)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formTanggalPraktikum}
+                  onChangeText={setFormTanggalPraktikum}
+                  onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                />
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Hari"
+                    placeholderTextColor={tema.textMuted}
+                    value={formHari}
+                    onChangeText={setFormHari}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="08:00 - 10:30"
+                    placeholderTextColor={tema.textMuted}
+                    value={`${formJamMulai} - ${formJamSelesai}`}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                    onChangeText={(val) => {
+                      const parts = val.split('-');
+                      if (parts[0]) setFormJamMulai(parts[0].trim());
+                      if (parts[1]) setFormJamSelesai(parts[1].trim());
+                    }}
                   />
                 </View>
 

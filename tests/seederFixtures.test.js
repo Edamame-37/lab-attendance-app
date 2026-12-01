@@ -59,7 +59,7 @@ describe('Firestore Seeder Fixtures & Schema Compliance', () => {
     });
   });
 
-  test('labs fixture memiliki GeoPoint valid, radius positif, grace period, dan denda', () => {
+  test('labs fixture memiliki GeoPoint valid, radius positif, grace period, denda, dan jadwal multi-pertemuan per minggu', () => {
     expect(snapshot.labs.length).toBeGreaterThanOrEqual(2);
 
     snapshot.labs.forEach(({ id, path: docPath, data }) => {
@@ -71,34 +71,69 @@ describe('Firestore Seeder Fixtures & Schema Compliance', () => {
       expect(data.radiusMeters).toBeGreaterThan(0);
       expect(data.gracePeriodMinutes).toBeGreaterThanOrEqual(0);
       expect(data.lateFineAmount).toBeGreaterThanOrEqual(0);
+      expect(data.pertemuanPerMinggu).toBeGreaterThanOrEqual(2);
+      expect(data.totalPertemuan).toBeGreaterThanOrEqual(data.pertemuanPerMinggu);
+      expect(Array.isArray(data.jadwalMingguan)).toBe(true);
+      expect(data.jadwalMingguan.length).toBe(data.pertemuanPerMinggu);
       expect(data.isActive).toBe(true);
     });
   });
 
-  test('sessions fixture menjaga konsistensi pasangan status dan statusSesi', () => {
+  test('sessions fixture memiliki multi-pertemuan per lab, jadwalMulaiAt < jadwalSelesaiAt, dan status konsisten', () => {
     expect(snapshot.sessions.map((s) => s.data.statusSesi)).toEqual(
       expect.arrayContaining(['DIBUKA', 'DITUTUP', 'SELESAI'])
     );
+
+    // Setiap praktikum/lab harus memuat lebih dari 1 pertemuan (bukan hanya 1 sesi)
+    snapshot.labs.forEach(({ id: labId }) => {
+      const labSessions = snapshot.sessions.filter((s) => s.data.labId === labId);
+      expect(labSessions.length).toBeGreaterThanOrEqual(2);
+    });
 
     snapshot.sessions.forEach(({ data }) => {
       const validPair =
         (data.status === 'open' && data.statusSesi === 'DIBUKA') ||
         (data.status === 'closed' && ['DITUTUP', 'SELESAI'].includes(data.statusSesi));
       expect(validPair).toBe(true);
+      expect(data.pertemuanKe).toBeGreaterThanOrEqual(1);
+      expect(data.mingguKe).toBeGreaterThanOrEqual(1);
+      expect(data.pertemuanPerMinggu).toBeGreaterThanOrEqual(2);
+      expect(data.totalPertemuan).toBeGreaterThanOrEqual(data.pertemuanPerMinggu);
+      expect(data.tanggalPraktikum).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      const startMs = Date.parse(data.jadwalMulaiAt.__timestamp);
+      const endMs = Date.parse(data.jadwalSelesaiAt.__timestamp);
+      expect(endMs).toBeGreaterThan(startMs);
     });
   });
 
-  test('attendances, leave_requests, dan fines memakai ID deterministik ${sessionId}_${studentId}', () => {
+  test('attendances, leave_requests, dan fines memakai ID deterministik serta mencakup ON_TIME, LATE, dan TIDAK_HADIR', () => {
+    expect(snapshot.attendances.map((a) => a.data.attendancePunctuality)).toEqual(
+      expect.arrayContaining(['ON_TIME', 'LATE', 'ABSENT'])
+    );
+    expect(snapshot.attendances.map((a) => a.data.statusKehadiran)).toEqual(
+      expect.arrayContaining(['HADIR', 'TIDAK_HADIR'])
+    );
+
     snapshot.attendances.forEach(({ id, data }) => {
       expect(id).toBe(`${data.sessionId}_${data.studentId}`);
       expect(data.id).toBe(id);
-      expect(data.locationAccuracyMeters).toBeLessThanOrEqual(50);
-      if (data.isLate) {
-        expect(data.lateMinutes).toBeGreaterThan(0);
-        expect(data.attendancePunctuality).toBe('LATE');
-      } else {
+
+      if (data.statusKehadiran === 'TIDAK_HADIR') {
+        expect(data.attendancePunctuality).toBe('ABSENT');
+        expect(data.isLate).toBe(false);
         expect(data.lateMinutes).toBe(0);
-        expect(data.attendancePunctuality).toBe('ON_TIME');
+        expect(data.location).toBeNull();
+        expect(data.recordedBy).toBe('system_auto_close');
+      } else {
+        expect(data.statusKehadiran).toBe('HADIR');
+        expect(data.locationAccuracyMeters).toBeLessThanOrEqual(50);
+        if (data.isLate) {
+          expect(data.lateMinutes).toBeGreaterThan(0);
+          expect(data.attendancePunctuality).toBe('LATE');
+        } else {
+          expect(data.lateMinutes).toBe(0);
+          expect(data.attendancePunctuality).toBe('ON_TIME');
+        }
       }
     });
 
