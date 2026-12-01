@@ -125,6 +125,8 @@ export const submitLeaveRequest = async (payload) => {
       type: 'new_leave_request',
       requestId,
       sessionId,
+      studentName,
+      sessionName,
     });
 
     return {
@@ -240,6 +242,8 @@ export const reviewLeaveRequest = async (
   try {
     const requestRef = doc(db, COLLECTION_NAME, requestId);
 
+    let reviewedLeaveMeta = null;
+
     await runTransaction(db, async (transaction) => {
       const requestSnapshot = await transaction.get(requestRef);
 
@@ -255,6 +259,11 @@ export const reviewLeaveRequest = async (
         );
       }
 
+      reviewedLeaveMeta = {
+        studentId: requestData.studentId,
+        sessionName: requestData.sessionName,
+      };
+
       transaction.update(requestRef, {
         status: decision,
         reviewedBy: reviewer,
@@ -263,11 +272,13 @@ export const reviewLeaveRequest = async (
       });
     });
 
-    // Picu remote push keputusan izin ke praktikan pemilik pengajuan (background/terminated)
+    // Picu remote push keputusan izin langsung ke perangkat praktikan pemilik pengajuan
     void dispatchRemotePushNotification({
       type: 'leave_decision',
       requestId,
       decision,
+      studentId: reviewedLeaveMeta?.studentId,
+      sessionName: reviewedLeaveMeta?.sessionName,
     });
 
     return { success: true };

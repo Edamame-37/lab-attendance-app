@@ -27,6 +27,7 @@ const {
   sendExpoPushMessages,
 } = require('../backend/src/pushClient');
 const { buildPushTokenDocId } = require('../src/services/notificationService');
+const { buildDirectPushNotificationPayload } = require('../src/services/remotePushDispatch');
 
 describe('Remote Push Notification (Expo Push API & Token Helpers)', () => {
   test('memvalidasi format ExponentPushToken dan ExpoPushToken secara ketat', () => {
@@ -101,5 +102,57 @@ describe('Remote Push Notification (Expo Push API & Token Helpers)', () => {
     } finally {
       global.fetch = originalFetch;
     }
+  });
+
+  test('menyusun payload langsung Expo Push lengkap dengan deep-link route untuk setiap event asli', () => {
+    const leaveApproved = buildDirectPushNotificationPayload({
+      type: 'leave_decision',
+      requestId: 's1_u1',
+      decision: 'approved',
+      sessionName: 'Praktikum Testing',
+    });
+    expect(leaveApproved.title).toContain('Disetujui');
+    expect(leaveApproved.data).toMatchObject({
+      type: 'leave_decision',
+      requestId: 's1_u1',
+      decision: 'approved',
+      route: '/status-izin',
+    });
+
+    const sessionOpened = buildDirectPushNotificationPayload({
+      type: 'session_opened',
+      sessionId: 'sesi-d',
+      namaPraktikum: 'Praktikum Testing',
+      kelas: 'D',
+      ruangLab: 'testing',
+    });
+    expect(sessionOpened.data).toMatchObject({
+      type: 'session_opened',
+      sessionId: 'sesi-d',
+      route: '/presensi-lokasi',
+    });
+
+    const newLeave = buildDirectPushNotificationPayload({
+      type: 'new_leave_request',
+      requestId: 's1_u1',
+      sessionId: 's1',
+      studentName: 'Test Praktikan',
+      sessionName: 'Praktikum Testing',
+    });
+    expect(newLeave.data).toMatchObject({
+      type: 'new_leave_request',
+      route: '/review-izin',
+    });
+
+    const fineCreated = buildDirectPushNotificationPayload({
+      type: 'fine_created',
+      fineId: 'f1',
+      sessionName: 'Praktikum Testing',
+      amount: 10000,
+    });
+    expect(fineCreated.data).toMatchObject({
+      type: 'fine_created',
+      route: '/tagihan-denda',
+    });
   });
 });

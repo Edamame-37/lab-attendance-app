@@ -16,8 +16,45 @@ export { dispatchRemotePushNotification };
 export const PRACTICUM_NOTIFICATION_CHANNEL_ID = 'praktikum';
 
 const PUSH_TOKEN_STORAGE_KEY = 'ppk.expoPushToken';
+const RECENT_NOTIF_TTL_MS = 12_000;
+const recentNotificationEvents = new Map();
 
 let isAndroidChannelReady = false;
+
+/**
+ * Mencatat eventKey notifikasi yang baru saja tampil (mis. dari Remote Push foreground)
+ * agar listener onSnapshot lokal tidak menampilkan notifikasi ganda.
+ *
+ * @param {string|null|undefined} eventKey
+ */
+export const markNotificationEventDisplayed = (eventKey) => {
+  if (!eventKey) return;
+  const now = Date.now();
+  recentNotificationEvents.set(String(eventKey), now);
+  // Bersihkan entri kedaluwarsa agar memori tetap kecil
+  recentNotificationEvents.forEach((timestamp, key) => {
+    if (now - timestamp > RECENT_NOTIF_TTL_MS) {
+      recentNotificationEvents.delete(key);
+    }
+  });
+};
+
+/**
+ * Memeriksa apakah eventKey notifikasi baru saja ditampilkan dalam 12 detik terakhir.
+ *
+ * @param {string|null|undefined} eventKey
+ * @returns {boolean}
+ */
+export const wasNotificationEventRecentlyDisplayed = (eventKey) => {
+  if (!eventKey) return false;
+  const timestamp = recentNotificationEvents.get(String(eventKey));
+  if (!timestamp) return false;
+  if (Date.now() - timestamp > RECENT_NOTIF_TTL_MS) {
+    recentNotificationEvents.delete(String(eventKey));
+    return false;
+  }
+  return true;
+};
 
 // Mengatur tampilan notifikasi ketika aplikasi sedang terbuka (foreground).
 if (Platform.OS !== 'web') {
@@ -552,14 +589,15 @@ export const buildPushTokenDocId = (token) =>
     .slice(0, 120);
 
 /**
- * Mendaftarkan Expo Push Token perangkat lalu menyimpannya ke subkoleksi Firestore
- * `users/{uid}/push_tokens/{tokenId}` agar backend/Expo Push API dapat mengirim
- * Remote Push Notification saat aplikasi di background atau terminated.
+ * Mendaftarkan Expo Push Token perangkat lalu menyimpannya ke:
+ * 1. `users/{uid}/push_tokens/{tokenId}` (untuk backend Admin SDK)
+ * 2. `device_push_tokens/{tokenId}` (metadata routing non-PII untuk pengiriman Expo Push langsung)
  *
  * @param {string} uid - Firebase Auth UID pengguna yang sedang login
+ * @param {{ kelas?: string|null, role?: string|null, roles?: string[] }|null} [profile=null] - Profil ringkas untuk routing kelas/peran
  * @returns {Promise<{ success: boolean, token: string|null, message: string }>}
  */
-export const syncUserPushToken = async (uid) => {
+export const syncUserPushToken = async (uid, profile = null) => {
   if (!uid || Platform.OS === 'web') {
     return { success: false, token: null, message: 'Sinkronisasi push token hanya berlaku pada Android/iOS.' };
   }
@@ -572,19 +610,44 @@ export const syncUserPushToken = async (uid) => {
 
     const token = registration.token;
     const tokenDocId = buildPushTokenDocId(token);
-    const tokenRef = doc(db, 'users', uid, 'push_tokens', tokenDocId);
+    const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+    const deviceName = String(Device.modelName || Device.deviceName || 'Mobile Device').slice(0, 80);
+    const kelas = String(profile?.kelas || '').trim();
+    const roles = Array.isArray(profile?.roles) && profile.roles.length > 0
+      ? profile.roles
+      : profile?.role
+        ? [profile.role]
+        : ['praktikan'];
 
-    await setDoc(
-      tokenRef,
-      {
-        uid,
-        token,
-        platform: Platform.OS === 'ios' ? 'ios' : 'android',
-        deviceName: String(Device.modelName || Device.deviceName || 'Mobile Device').slice(0, 80),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    const userTokenRef = doc(db, 'users', uid, 'push_tokens', tokenDocId);
+    const registryTokenRef = doc(db, 'device_push_tokens', tokenDocId);
+
+    await Promise.all([
+      setDoc(
+        userTokenRef,
+        {
+          uid,
+          token,
+          platform,
+          deviceName,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
+      setDoc(
+        registryTokenRef,
+        {
+          uid,
+          token,
+          platform,
+          kelas,
+          roles,
+          deviceName,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
+    ]);
 
     await AsyncStorage.setItem(PUSH_TOKEN_STORAGE_KEY, token);
 
@@ -604,8 +667,8 @@ export const syncUserPushToken = async (uid) => {
 };
 
 /**
- * Menghapus Expo Push Token perangkat dari Firestore saat pengguna logout
- * agar perangkat tidak lagi menerima push milik akun yang sudah keluar.
+ * Menghapus Expo Push Token perangkat dari `users/{uid}/push_tokens` dan `device_push_tokens`
+ * saat pengguna logout agar perangkat tidak lagi menerima push milik akun yang sudah keluar.
  *
  * @param {string} uid - Firebase Auth UID pengguna
  * @returns {Promise<void>}
@@ -618,7 +681,10 @@ export const removeUserPushToken = async (uid) => {
     if (!savedToken) return;
 
     const tokenDocId = buildPushTokenDocId(savedToken);
-    await deleteDoc(doc(db, 'users', uid, 'push_tokens', tokenDocId));
+    await Promise.allSettled([
+      deleteDoc(doc(db, 'users', uid, 'push_tokens', tokenDocId)),
+      deleteDoc(doc(db, 'device_push_tokens', tokenDocId)),
+    ]);
     await AsyncStorage.removeItem(PUSH_TOKEN_STORAGE_KEY);
   } catch (error) {
     console.warn('[notificationService] Gagal menghapus push token saat logout:', error?.message || error);

@@ -138,10 +138,13 @@ describe('SRS-FT-13 & SRS-FT-24: Pemetaan Deep-Link Notifikasi per Peran', () =>
     expect(resolveNotificationRoute({ type: 'payment_failed' }, 'praktikan')).toBe('/tagihan-denda');
   });
 
-  test('mengarahkan asisten ke review-izin dan menolak route lintas peran', () => {
+  test('mengarahkan asisten dan aslab ke layar yang tepat serta menolak route lintas peran', () => {
     expect(resolveNotificationRoute({ type: 'new_leave_request' }, 'asisten')).toBe('/review-izin');
+    expect(resolveNotificationRoute({ type: 'session_opened' }, 'asisten')).toBe('/sesi');
     expect(resolveNotificationRoute({ type: 'fine_created' }, 'asisten')).toBeNull();
     expect(resolveNotificationRoute({ type: 'new_leave_request' }, 'praktikan')).toBeNull();
+    expect(resolveNotificationRoute({ type: 'session_opened' }, 'aslab')).toBe('/dashboard-aslab');
+    expect(resolveNotificationRoute({ type: 'payment_success' }, 'aslab')).toBe('/dashboard-aslab');
     expect(resolveNotificationRoute({ type: 'test_notification' }, 'aslab')).toBe('/(tabs)/profil');
   });
 });

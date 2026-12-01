@@ -22,13 +22,16 @@ import {
   subscribeStudentLeaveRequests,
 } from '../services/permissionService';
 import {
+  addNotificationReceivedListener,
   addNotificationResponseListener,
   getLastNotificationResponse,
+  markNotificationEventDisplayed,
   notifyLeaveDecision,
   notifyNewLeaveRequest,
   notifyScheduleChanged,
   notifySessionOpened,
   syncUserPushToken,
+  wasNotificationEventRecentlyDisplayed,
 } from '../services/notificationService';
 
 const cleanText = (value) => String(value ?? '').trim();
@@ -214,6 +217,17 @@ export const resolveNotificationRoute = (data, activeRole) => {
     if (type === 'session_opened' || type === 'schedule_changed') return '/sesi';
   }
 
+  if (activeRole === 'aslab') {
+    if (
+      type === 'session_opened' ||
+      type === 'schedule_changed' ||
+      type === 'fine_created' ||
+      type === 'payment_success'
+    ) {
+      return '/dashboard-aslab';
+    }
+  }
+
   if (type === 'test_notification') {
     return '/(tabs)/profil';
   }
@@ -223,63 +237,110 @@ export const resolveNotificationRoute = (data, activeRole) => {
 
 /**
  * Hook global yang dipasang di RootNavigator (_layout.tsx) untuk:
- * 1. Menginisialisasi Android Notification Channel dan izin notifikasi saat login.
- * 2. Memantau event sesi, jadwal, dan izin secara real-time sesuai peran aktif.
- * 3. Menangani deep-link navigasi ketika pengguna mengetuk notifikasi.
+ * 1. Menginisialisasi Android Notification Channel, izin, & sinkronisasi Expo Push Token.
+ * 2. Mencegah notifikasi ganda saat remote push sudah tampil di foreground.
+ * 3. Memantau event sesi, jadwal, dan izin secara real-time sesuai peran aktif.
+ * 4. Menangani deep-link navigasi (foreground, background, dan cold-start terminated).
  */
 export default function useActivityNotifications() {
   const router = useRouter();
   const { isAuthenticated, role, user, userProfile } = useAuth();
+
+  const userUid = user?.uid || userProfile?.uid || '';
+  const studentClass = cleanText(userProfile?.kelas);
+  const studentNim = cleanText(userProfile?.nomorInduk);
+  const rolesKey = Array.isArray(userProfile?.roles) ? userProfile.roles.join(',') : cleanText(userProfile?.role);
 
   const previousSessionsRef = useRef(null);
   const previousStudentLeavesRef = useRef(null);
   const previousAssistantLeavesRef = useRef(null);
   const assistantSessionsRef = useRef([]);
   const assistantLabsRef = useRef([]);
+  const handledResponseIdsRef = useRef(new Set());
 
-  // 1. Inisialisasi Android Notification Channel, izin runtime, & sinkronisasi Expo Push Token ke Firestore
+  // 1. Inisialisasi Android Notification Channel, izin runtime, & sinkronisasi Expo Push Token (users + device_push_tokens)
   useEffect(() => {
-    const uid = user?.uid || userProfile?.uid;
-    if (!isAuthenticated || !uid || Platform.OS === 'web') return;
-    void syncUserPushToken(uid);
-  }, [isAuthenticated, user?.uid, userProfile?.uid]);
+    if (!isAuthenticated || !userUid || Platform.OS === 'web') return;
+    const roles = rolesKey ? rolesKey.split(',').filter(Boolean) : [];
+    void syncUserPushToken(userUid, { kelas: studentClass, roles });
+  }, [isAuthenticated, userUid, studentClass, rolesKey]);
 
-  // 2. Listener tap notifikasi (aktif + cold-start dari kondisi terminated) untuk navigasi deep-link
+  // 2. Listener notifikasi masuk di foreground (untuk deduplikasi agar tidak tampil ganda dengan onSnapshot)
   useEffect(() => {
     if (!isAuthenticated || Platform.OS === 'web') return;
 
+    const receivedSub = addNotificationReceivedListener((notification) => {
+      const data = notification?.request?.content?.data;
+      if (data?.eventKey) {
+        markNotificationEventDisplayed(data.eventKey);
+      }
+    });
+
+    return () => {
+      receivedSub?.remove?.();
+    };
+  }, [isAuthenticated]);
+
+  // 3. Listener tap notifikasi (aktif, background, & cold-start dari kondisi terminated) untuk navigasi deep-link
+  useEffect(() => {
+    if (!isAuthenticated || !role || Platform.OS === 'web') return;
+
     let isMounted = true;
-    const handleResponse = (response) => {
+    const timers = [];
+
+    const handleResponse = (response, delayMs = 150) => {
+      const identifier = response?.notification?.request?.identifier;
+      if (identifier && handledResponseIdsRef.current.has(identifier)) {
+        return;
+      }
+
       const data = response?.notification?.request?.content?.data;
       const targetRoute = resolveNotificationRoute(data, role);
-      if (targetRoute) {
-        router.push(targetRoute);
+      if (!targetRoute) return;
+
+      if (identifier) {
+        handledResponseIdsRef.current.add(identifier);
       }
+
+      // Beri jeda singkat agar Protected Stack Expo Router selesai mount sebelum router.push
+      const timerId = setTimeout(() => {
+        if (isMounted) {
+          router.push(targetRoute);
+        }
+      }, delayMs);
+      timers.push(timerId);
     };
 
     void getLastNotificationResponse().then((lastResponse) => {
       if (isMounted && lastResponse) {
-        handleResponse(lastResponse);
+        handleResponse(lastResponse, 350);
       }
     });
 
-    const subscription = addNotificationResponseListener(handleResponse);
+    const subscription = addNotificationResponseListener((response) => {
+      handleResponse(response, 150);
+    });
 
     return () => {
       isMounted = false;
+      timers.forEach((id) => clearTimeout(id));
       subscription?.remove?.();
     };
   }, [isAuthenticated, role, router]);
 
-  // 3. Listener Praktikan: Sesi Dibuka, Jadwal Berubah, & Keputusan Izin (SRS-FT-13)
+  // 4. Listener Praktikan: Sesi Dibuka, Jadwal Berubah, & Keputusan Izin (SRS-FT-13)
   useEffect(() => {
-    const studentUid = user?.uid || userProfile?.uid;
-
-    if (!isAuthenticated || role !== 'praktikan' || !studentUid || !userProfile) {
+    if (!isAuthenticated || role !== 'praktikan' || !userUid) {
       previousSessionsRef.current = null;
       previousStudentLeavesRef.current = null;
       return;
     }
+
+    const stableStudentProfile = {
+      uid: userUid,
+      kelas: studentClass,
+      nomorInduk: studentNim,
+    };
 
     const unsubscribeSessions = subscribeToSessions(
       (sessions) => {
@@ -299,20 +360,34 @@ export default function useActivityNotifications() {
         const events = detectSessionNotificationEvents(
           previousSessionsRef.current,
           sessions,
-          userProfile
+          stableStudentProfile
         );
 
         events.forEach((event) => {
           if (event.type === 'session_opened') {
-            void notifySessionOpened({
-              session: event.session,
-              recipientStudentIds: [studentUid],
-            });
+            const eventKey = `session_opened:${event.session.id}`;
+            if (!wasNotificationEventRecentlyDisplayed(eventKey)) {
+              markNotificationEventDisplayed(eventKey);
+              void notifySessionOpened({
+                session: event.session,
+                recipientStudentIds: [userUid],
+              });
+            }
           } else if (event.type === 'schedule_changed') {
-            void notifyScheduleChanged({
-              session: event.session,
-              recipientStudentIds: [studentUid],
-            });
+            const jadwal = [
+              cleanText(event.session.hari),
+              cleanText(event.session.jamMulai) && cleanText(event.session.jamSelesai)
+                ? `${cleanText(event.session.jamMulai)} - ${cleanText(event.session.jamSelesai)}`
+                : cleanText(event.session.jamMulai),
+            ].filter(Boolean).join(', ');
+            const eventKey = `schedule_changed:${event.session.id}:${jadwal}`;
+            if (!wasNotificationEventRecentlyDisplayed(eventKey)) {
+              markNotificationEventDisplayed(eventKey);
+              void notifyScheduleChanged({
+                session: event.session,
+                recipientStudentIds: [userUid],
+              });
+            }
           }
         });
 
@@ -324,7 +399,7 @@ export default function useActivityNotifications() {
     );
 
     const unsubscribeLeaves = subscribeStudentLeaveRequests(
-      studentUid,
+      userUid,
       (leaves) => {
         if (!Array.isArray(leaves)) return;
 
@@ -344,11 +419,15 @@ export default function useActivityNotifications() {
         );
 
         decidedLeaves.forEach((leave) => {
-          void notifyLeaveDecision({
-            studentId: studentUid,
-            decision: leave.status,
-            namaPraktikum: leave.sessionName || 'Praktikum',
-          });
+          const eventKey = `leave_decision:${leave.id}:${leave.status}`;
+          if (!wasNotificationEventRecentlyDisplayed(eventKey)) {
+            markNotificationEventDisplayed(eventKey);
+            void notifyLeaveDecision({
+              studentId: userUid,
+              decision: leave.status,
+              namaPraktikum: leave.sessionName || 'Praktikum',
+            });
+          }
         });
 
         previousStudentLeavesRef.current = currentMap;
@@ -364,13 +443,11 @@ export default function useActivityNotifications() {
       previousSessionsRef.current = null;
       previousStudentLeavesRef.current = null;
     };
-  }, [isAuthenticated, role, user?.uid, userProfile]);
+  }, [isAuthenticated, role, userUid, studentClass, studentNim]);
 
-  // 4. Listener Asprak: Pengajuan Izin Baru Masuk pada Sesi/Lab Binaan (SRS-FT-13)
+  // 5. Listener Asprak: Pengajuan Izin Baru Masuk pada Sesi/Lab Binaan (SRS-FT-13)
   useEffect(() => {
-    const assistantUid = user?.uid || userProfile?.uid;
-
-    if (!isAuthenticated || role !== 'asisten' || !assistantUid) {
+    if (!isAuthenticated || role !== 'asisten' || !userUid) {
       previousAssistantLeavesRef.current = null;
       assistantSessionsRef.current = [];
       assistantLabsRef.current = [];
@@ -412,7 +489,7 @@ export default function useActivityNotifications() {
         const managedSessions = filterSessionsForAsprak(
           assistantSessionsRef.current,
           assistantLabsRef.current,
-          assistantUid
+          userUid
         );
         const allowedSessionIds = new Set(
           managedSessions.map((session) => session?.id).filter(Boolean)
@@ -425,11 +502,15 @@ export default function useActivityNotifications() {
         );
 
         newRequests.forEach((request) => {
-          void notifyNewLeaveRequest({
-            studentName: request.studentName || 'Praktikan',
-            sessionName: request.sessionName || 'Praktikum',
-            requestId: request.id,
-          });
+          const eventKey = `new_leave_request:${request.id}`;
+          if (!wasNotificationEventRecentlyDisplayed(eventKey)) {
+            markNotificationEventDisplayed(eventKey);
+            void notifyNewLeaveRequest({
+              studentName: request.studentName || 'Praktikan',
+              sessionName: request.sessionName || 'Praktikum',
+              requestId: request.id,
+            });
+          }
         });
 
         previousAssistantLeavesRef.current = currentMap;
@@ -447,5 +528,5 @@ export default function useActivityNotifications() {
       assistantSessionsRef.current = [];
       assistantLabsRef.current = [];
     };
-  }, [isAuthenticated, role, user?.uid, userProfile?.uid]);
+  }, [isAuthenticated, role, userUid]);
 }

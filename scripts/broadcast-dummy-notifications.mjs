@@ -24,20 +24,36 @@ const isValidExpoPushToken = (token) =>
   typeof token === 'string' && /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/.test(token.trim());
 
 /**
- * Mengambil seluruh Expo Push Token terdaftar dari subkoleksi users/{uid}/push_tokens.
+ * Mengambil seluruh Expo Push Token terdaftar dari `device_push_tokens` dan `users/{uid}/push_tokens`.
  */
 const fetchPraktikanPushTokens = async (token, praktikanList) => {
   const tokenMap = new Map();
+  const addToken = (uid, expoToken) => {
+    if (!uid || !isValidExpoPushToken(expoToken)) return;
+    const list = tokenMap.get(uid) || [];
+    if (!list.includes(expoToken)) {
+      list.push(expoToken);
+      tokenMap.set(uid, list);
+    }
+  };
+
+  // 1. Baca dari koleksi utama device_push_tokens
+  const registryRes = await firestoreFetch(token, '/device_push_tokens?pageSize=200', {
+    ignoreNotFound: true,
+  });
+  const registryDocs = Array.isArray(registryRes?.documents) ? registryRes.documents : [];
+  for (const docSnap of registryDocs) {
+    addToken(docSnap.fields?.uid?.stringValue, docSnap.fields?.token?.stringValue);
+  }
+
+  // 2. Gabungkan dari subkoleksi users/{uid}/push_tokens sebagai fallback
   for (const student of praktikanList) {
     const res = await firestoreFetch(token, `/users/${encodeURIComponent(student.uid)}/push_tokens?pageSize=50`, {
       ignoreNotFound: true,
     });
     const docs = Array.isArray(res?.documents) ? res.documents : [];
-    const tokens = docs
-      .map((docSnap) => docSnap.fields?.token?.stringValue)
-      .filter(isValidExpoPushToken);
-    if (tokens.length > 0) {
-      tokenMap.set(student.uid, [...new Set(tokens)]);
+    for (const docSnap of docs) {
+      addToken(student.uid, docSnap.fields?.token?.stringValue);
     }
   }
   return tokenMap;
@@ -368,11 +384,19 @@ const run = async () => {
     );
   }
   await sendRemotePushBatch(
-    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => ({
-      title: 'Sesi Praktikum Dibuka 🔔',
-      body: `[DUMMY] Praktikum Broadcast Kelas ${student.kelas} di testing telah dibuka. Segera lakukan presensi!`,
-      data: { type: 'session_opened', sessionId: sessionIdsByClass.get(student.kelas) },
-    }))
+    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => {
+      const sessionId = sessionIdsByClass.get(student.kelas);
+      return {
+        title: 'Sesi Praktikum Dibuka 🔔',
+        body: `[DUMMY] Praktikum Broadcast Kelas ${student.kelas} di testing telah dibuka. Segera lakukan presensi!`,
+        data: {
+          type: 'session_opened',
+          sessionId,
+          route: '/presensi-lokasi',
+          eventKey: `session_opened:${sessionId}`,
+        },
+      };
+    })
   );
   await sleep(DELAY_MS);
 
@@ -395,11 +419,19 @@ const run = async () => {
     );
   }
   await sendRemotePushBatch(
-    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => ({
-      title: 'Perubahan Jadwal Praktikum 📅',
-      body: `Jadwal [DUMMY] Praktikum Broadcast Kelas ${student.kelas} diperbarui: Rabu, 19:30 - 21:00.`,
-      data: { type: 'schedule_changed', sessionId: sessionIdsByClass.get(student.kelas) },
-    }))
+    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => {
+      const sessionId = sessionIdsByClass.get(student.kelas);
+      return {
+        title: 'Perubahan Jadwal Praktikum 📅',
+        body: `Jadwal [DUMMY] Praktikum Broadcast Kelas ${student.kelas} diperbarui: Rabu, 19:30 - 21:00.`,
+        data: {
+          type: 'schedule_changed',
+          sessionId,
+          route: '/(tabs)',
+          eventKey: `schedule_changed:${sessionId}:Rabu, 19:30 - 21:00`,
+        },
+      };
+    })
   );
   await sleep(DELAY_MS);
 
@@ -422,11 +454,21 @@ const run = async () => {
     );
   }
   await sendRemotePushBatch(
-    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => ({
-      title: 'Pengajuan Izin Disetujui ✅',
-      body: `Pengajuan izin Anda untuk [DUMMY] Izin Disetujui (${student.kelas}) telah DISETUJUI oleh asisten.`,
-      data: { type: 'leave_decision', decision: 'approved', studentId: student.uid },
-    }))
+    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => {
+      const requestId = `${DUMMY_PREFIX}approve_${student.uid}`;
+      return {
+        title: 'Pengajuan Izin Disetujui ✅',
+        body: `Pengajuan izin Anda untuk [DUMMY] Izin Disetujui (${student.kelas}) telah DISETUJUI oleh asisten.`,
+        data: {
+          type: 'leave_decision',
+          requestId,
+          decision: 'approved',
+          studentId: student.uid,
+          route: '/status-izin',
+          eventKey: `leave_decision:${requestId}:approved`,
+        },
+      };
+    })
   );
   await sleep(DELAY_MS);
 
@@ -449,11 +491,21 @@ const run = async () => {
     );
   }
   await sendRemotePushBatch(
-    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => ({
-      title: 'Pengajuan Izin Ditolak ❌',
-      body: `Pengajuan izin Anda untuk [DUMMY] Izin Ditolak (${student.kelas}) telah DITOLAK oleh asisten.`,
-      data: { type: 'leave_decision', decision: 'rejected', studentId: student.uid },
-    }))
+    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => {
+      const requestId = `${DUMMY_PREFIX}reject_${student.uid}`;
+      return {
+        title: 'Pengajuan Izin Ditolak ❌',
+        body: `Pengajuan izin Anda untuk [DUMMY] Izin Ditolak (${student.kelas}) telah DITOLAK oleh asisten.`,
+        data: {
+          type: 'leave_decision',
+          requestId,
+          decision: 'rejected',
+          studentId: student.uid,
+          route: '/status-izin',
+          eventKey: `leave_decision:${requestId}:rejected`,
+        },
+      };
+    })
   );
   await sleep(DELAY_MS);
 
@@ -489,11 +541,19 @@ const run = async () => {
     }
   }
   await sendRemotePushBatch(
-    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => ({
-      title: 'Tagihan Denda Baru',
-      body: `Tagihan denda [DUMMY] Denda (${student.kelas}) sebesar Rp 10.000 telah diterbitkan.`,
-      data: { type: 'fine_created', fineId: `${DUMMY_PREFIX}fine-ok_${student.uid}` },
-    }))
+    buildMessagesForStudents(pushTokenMap, praktikanList, (student) => {
+      const fineId = `${DUMMY_PREFIX}fine-ok_${student.uid}`;
+      return {
+        title: 'Tagihan Denda Baru',
+        body: `Tagihan denda [DUMMY] Denda (${student.kelas}) sebesar Rp 10.000 telah diterbitkan.`,
+        data: {
+          type: 'fine_created',
+          fineId,
+          route: '/tagihan-denda',
+          eventKey: `fine_created:${fineId}`,
+        },
+      };
+    })
   );
   await sleep(DELAY_MS);
 
@@ -518,7 +578,12 @@ const run = async () => {
     buildMessagesForStudents(pushTokenMap, praktikanList, (student) => ({
       title: 'Pembayaran Denda Berhasil',
       body: `Pembayaran denda [DUMMY] Denda Lunas (${student.kelas}) sebesar Rp 10.000 berhasil dikonfirmasi.`,
-      data: { type: 'payment_success', externalId: 'DUMMY-ORDER-FINE-OK' },
+      data: {
+        type: 'payment_success',
+        externalId: 'DUMMY-ORDER-FINE-OK',
+        route: '/riwayat-pembayaran',
+        eventKey: 'payment_success:DUMMY-ORDER-FINE-OK',
+      },
     }))
   );
   await sleep(DELAY_MS);
@@ -543,7 +608,13 @@ const run = async () => {
     buildMessagesForStudents(pushTokenMap, praktikanList, (student) => ({
       title: 'Pembayaran Denda Gagal',
       body: `Pembayaran denda [DUMMY] Denda Gagal/Pending (${student.kelas}) sebesar Rp 10.000 gagal. Silakan coba kembali.`,
-      data: { type: 'payment_failed', status: 'failed', externalId: 'DUMMY-ORDER-FINE-FAIL' },
+      data: {
+        type: 'payment_failed',
+        status: 'failed',
+        externalId: 'DUMMY-ORDER-FINE-FAIL',
+        route: '/tagihan-denda',
+        eventKey: 'payment_failed:DUMMY-ORDER-FINE-FAIL',
+      },
     }))
   );
   await sleep(DELAY_MS);
@@ -568,7 +639,13 @@ const run = async () => {
     buildMessagesForStudents(pushTokenMap, praktikanList, (student) => ({
       title: 'Pembayaran Menunggu Konfirmasi',
       body: `Pembayaran denda [DUMMY] Denda Gagal/Pending (${student.kelas}) sebesar Rp 10.000 masih menunggu konfirmasi.`,
-      data: { type: 'payment_pending', status: 'pending', externalId: 'DUMMY-ORDER-FINE-FAIL' },
+      data: {
+        type: 'payment_pending',
+        status: 'pending',
+        externalId: 'DUMMY-ORDER-FINE-FAIL',
+        route: '/tagihan-denda',
+        eventKey: 'payment_pending:DUMMY-ORDER-FINE-FAIL',
+      },
     }))
   );
 

@@ -182,6 +182,9 @@ export const createLateFineIfNeeded = async ({
     void dispatchRemotePushNotification({
       type: 'fine_created',
       fineId: deterministicFineId,
+      studentId: student.studentId,
+      sessionName: finePayload.sessionName,
+      amount: nominalDenda,
     });
 
     return {

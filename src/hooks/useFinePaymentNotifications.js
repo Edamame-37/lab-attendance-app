@@ -4,9 +4,11 @@ import { useAuth } from '../context/AuthContext';
 import { auth } from '../config/firebase';
 import { subscribeStudentFinesRealtime } from '../services/paymentService';
 import {
+  markNotificationEventDisplayed,
   notifyFineCreated,
   notifyPaymentSuccess,
   notifyPaymentFailedOrPending,
+  wasNotificationEventRecentlyDisplayed,
 } from '../services/notificationService';
 
 export default function useFinePaymentNotifications() {
@@ -42,11 +44,15 @@ export default function useFinePaymentNotifications() {
           const previousFine = previousFines.current.get(fine.id);
 
           if (!previousFine) {
-            notifyFineCreated({
-              sessionName: fine.sessionName || 'Praktikum',
-              amount: fine.amount || 0,
-              fineId: fine.id,
-            });
+            const eventKey = `fine_created:${fine.id}`;
+            if (!wasNotificationEventRecentlyDisplayed(eventKey)) {
+              markNotificationEventDisplayed(eventKey);
+              notifyFineCreated({
+                sessionName: fine.sessionName || 'Praktikum',
+                amount: fine.amount || 0,
+                fineId: fine.id,
+              });
+            }
             return;
           }
 
@@ -60,6 +66,16 @@ export default function useFinePaymentNotifications() {
             amount: fine.amount || 0,
             externalId: fine.latestOrderId || null,
           };
+
+          const paymentType = currentStatus === 'success'
+            ? 'payment_success'
+            : currentStatus === 'pending'
+              ? 'payment_pending'
+              : 'payment_failed';
+          const eventKey = `${paymentType}:${fine.latestOrderId || fine.id}`;
+
+          if (wasNotificationEventRecentlyDisplayed(eventKey)) return;
+          markNotificationEventDisplayed(eventKey);
 
           if (currentStatus === 'success') {
             notifyPaymentSuccess(notificationData);

@@ -63,7 +63,7 @@ export default function ProfileScreen(): React.JSX.Element {
       const result = await ensureNotificationPermission();
       setNotifStatus(result.status);
       if (result.granted && user?.uid) {
-        const syncRes = await syncUserPushToken(user.uid);
+        const syncRes = await syncUserPushToken(user.uid, userProfile);
         setPushTokenReady(Boolean(syncRes.success && syncRes.token));
       }
       Alert.alert(

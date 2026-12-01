@@ -287,7 +287,16 @@ export const updateSession = async (sessionId, updateData) => {
       updatedAt: serverTimestamp(),
     });
     // Picu remote push perubahan jadwal ke praktikan kelas terkait secara non-blocking
-    void dispatchRemotePushNotification({ type: 'schedule_changed', sessionId });
+    void dispatchRemotePushNotification({
+      type: 'schedule_changed',
+      sessionId,
+      namaPraktikum: sanitizedUpdate.namaPraktikum,
+      kelas: sanitizedUpdate.kelas,
+      ruangLab: sanitizedUpdate.ruangLab,
+      hari: sanitizedUpdate.hari,
+      jamMulai: sanitizedUpdate.jamMulai,
+      jamSelesai: sanitizedUpdate.jamSelesai,
+    });
     return { success: true, message: 'Data sesi berhasil diperbarui' };
   } catch (error) {
     console.error('Error updateSession:', error);
@@ -349,7 +358,13 @@ export const openSession = async (sessionId, catatan = '') => {
 
     await updateDoc(docRef, updatePayload);
     // Picu remote push pembukaan sesi ke praktikan kelas terkait (background/terminated)
-    void dispatchRemotePushNotification({ type: 'session_opened', sessionId });
+    void dispatchRemotePushNotification({
+      type: 'session_opened',
+      sessionId,
+      namaPraktikum: sessionData.namaPraktikum,
+      kelas: sessionData.kelas,
+      ruangLab: selectedLab.name,
+    });
     return { success: true, message: 'Sesi praktikum berhasil dibuka' };
   } catch (error) {
     console.error('Error openSession:', error);
