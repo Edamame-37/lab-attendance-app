@@ -229,9 +229,6 @@ export default function LabMapScreen() {
         </TouchableOpacity>
         <View style={styles.topBarText}>
           <Text style={[styles.title, { color: tema.textPrimary }]}>Peta & Lokasi Lab</Text>
-          <Text style={[styles.subtitle, { color: tema.textSecondary }]}>
-            SRS-FT-12 · Monitor sebaran lab & sesi aktif
-          </Text>
         </View>
         <TouchableOpacity onPress={handleRefreshMap} style={styles.refreshIconBtn}>
           <Ionicons name="refresh" size={20} color={tema.accent} />
