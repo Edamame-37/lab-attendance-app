@@ -210,7 +210,7 @@ export default function AttendanceCheckScreen() {
       } else {
         Alert.alert(
           'Presensi Berhasil',
-          'Presensi Anda berhasil dicatat tepat waktu ke dalam Cloud Firestore!'
+          'Presensi Anda berhasil dicatat tepat waktu.'
         );
       }
     } catch (submitError) {
@@ -239,7 +239,7 @@ export default function AttendanceCheckScreen() {
         </TouchableOpacity>
         <View style={styles.topBarText}>
           <Text style={[styles.pageTitle, { color: tema.textPrimary }]}>Presensi Berbasis Lokasi</Text>
-          <Text style={[styles.pageSubtitle, { color: tema.textSecondary }]}>SRS-FT-09 dan SRS-FT-10</Text>
+          <Text style={[styles.pageSubtitle, { color: tema.textSecondary }]}>Lakukan presensi saat berada di area laboratorium.</Text>
         </View>
       </View>
 
@@ -252,7 +252,7 @@ export default function AttendanceCheckScreen() {
           <Ionicons name="calendar-outline" size={24} color={tema.textMuted} />
           <Text style={[styles.emptyTitle, { color: tema.textPrimary }]}>Belum ada sesi praktikum</Text>
           <Text style={[styles.emptyText, { color: tema.textSecondary }]}>
-            Asisten perlu membuat sesi di Firestore dan mengaitkannya dengan laboratorium sebelum presensi dapat dilakukan.
+            Belum ada sesi praktikum yang tersedia. Silakan hubungi Asisten jika sesi belum muncul.
           </Text>
         </View>
       ) : (
