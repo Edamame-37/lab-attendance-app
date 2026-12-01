@@ -55,7 +55,16 @@
     "test": "jest --runInBand",
     "validate": "npm run lint && npx tsc --noEmit && npm test",
     "audit:session-labs": "node scripts/audit-session-labs.mjs",
-    "migrate:user-roles": "node scripts/migrate-user-roles.mjs"
+    "migrate:user-roles": "node scripts/migrate-user-roles.mjs",
+    "seed:all": "node seeder/seed-all.mjs",
+    "seed:users": "node seeder/seed-users.mjs",
+    "seed:labs": "node seeder/seed-labs.mjs",
+    "seed:sessions": "node seeder/seed-sessions.mjs",
+    "seed:attendances": "node seeder/seed-attendances.mjs",
+    "seed:leaves": "node seeder/seed-leave-requests.mjs",
+    "seed:fines": "node seeder/seed-fines.mjs",
+    "seed:payments": "node seeder/seed-payment-transactions.mjs",
+    "seed:push-tokens": "node seeder/seed-push-tokens.mjs"
   },
   "private": true
 }
