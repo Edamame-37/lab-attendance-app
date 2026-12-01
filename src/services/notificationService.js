@@ -3,48 +3,159 @@ import { AndroidImportance } from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { db } from '../config/firebase';
+import { dispatchRemotePushNotification } from './remotePushDispatch';
 
-// Mengatur tampilan notifikasi ketika aplikasi sedang terbuka.
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
-});
+export { dispatchRemotePushNotification };
+
+/**
+ * ID Notification Channel Android resmi sesuai konfigurasi plugin di app.json.
+ */
+export const PRACTICUM_NOTIFICATION_CHANNEL_ID = 'praktikum';
+
+const PUSH_TOKEN_STORAGE_KEY = 'ppk.expoPushToken';
+
+let isAndroidChannelReady = false;
+
+// Mengatur tampilan notifikasi ketika aplikasi sedang terbuka (foreground).
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+    }),
+  });
+}
+
+/**
+ * Memastikan Android Notification Channel 'praktikum' telah terdaftar saat runtime.
+ * Wajib pada Android 8+ agar notifikasi lokal maupun push tampil dengan prioritas tinggi.
+ *
+ * @returns {Promise<boolean>} true jika channel siap digunakan
+ */
+export const ensureNotificationChannel = async () => {
+  if (Platform.OS !== 'android') return true;
+  if (isAndroidChannelReady) return true;
+
+  try {
+    // Properti sound sengaja tidak diisi agar Android menggunakan suara notifikasi default sistem
+    // (pada expo-notifications SDK 58, string seperti 'default' dianggap nama file custom sound).
+    await Notifications.setNotificationChannelAsync(PRACTICUM_NOTIFICATION_CHANNEL_ID, {
+      name: 'Praktikum',
+      description: 'Pembukaan sesi, perubahan jadwal, keputusan izin, dan status denda praktikum.',
+      importance: AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#047857',
+    });
+    isAndroidChannelReady = true;
+    return true;
+  } catch (error) {
+    console.warn('[notificationService] Gagal membuat channel Android:', error);
+    return false;
+  }
+};
+
+/**
+ * Membaca status izin notifikasi OS saat ini tanpa memunculkan dialog sistem.
+ *
+ * @returns {Promise<{ status: 'granted'|'denied'|'undetermined'|'blocked'|'unsupported', granted: boolean, canAskAgain: boolean }>}
+ */
+export const getNotificationPermissionState = async () => {
+  if (Platform.OS === 'web') {
+    return { status: 'unsupported', granted: false, canAskAgain: false };
+  }
+
+  try {
+    const permission = await Notifications.getPermissionsAsync();
+    const granted = Boolean(permission.granted);
+    const canAskAgain = permission.canAskAgain !== false;
+    const status = granted ? 'granted' : !canAskAgain ? 'blocked' : permission.status || 'undetermined';
+    return { status, granted, canAskAgain };
+  } catch (error) {
+    console.warn('[notificationService] Gagal membaca status izin notifikasi:', error);
+    return { status: 'denied', granted: false, canAskAgain: true };
+  }
+};
+
+/**
+ * Memastikan channel Android dibuat dan meminta izin notifikasi OS (Android 13+ / iOS)
+ * bila izin belum diberikan.
+ *
+ * @returns {Promise<{ granted: boolean, status: string, canAskAgain: boolean, message: string }>}
+ */
+export const ensureNotificationPermission = async () => {
+  if (Platform.OS === 'web') {
+    return {
+      granted: false,
+      status: 'unsupported',
+      canAskAgain: false,
+      message: 'Notifikasi perangkat hanya didukung pada aplikasi Android/iOS.',
+    };
+  }
+
+  try {
+    await ensureNotificationChannel();
+    let permission = await Notifications.getPermissionsAsync();
+
+    if (!permission.granted && permission.canAskAgain !== false) {
+      permission = await Notifications.requestPermissionsAsync();
+    }
+
+    const granted = Boolean(permission.granted);
+    const canAskAgain = permission.canAskAgain !== false;
+    const status = granted ? 'granted' : !canAskAgain ? 'blocked' : permission.status || 'denied';
+
+    return {
+      granted,
+      status,
+      canAskAgain,
+      message: granted
+        ? 'Izin notifikasi aktif.'
+        : !canAskAgain
+          ? 'Izin notifikasi diblokir. Aktifkan melalui pengaturan aplikasi perangkat.'
+          : 'Izin notifikasi belum diberikan.',
+    };
+  } catch (error) {
+    console.warn('[notificationService] Gagal meminta izin notifikasi:', error);
+    return {
+      granted: false,
+      status: 'denied',
+      canAskAgain: true,
+      message: 'Gagal meminta izin notifikasi perangkat.',
+    };
+  }
+};
 
 // Meminta izin dan mengambil Expo Push Token perangkat.
 export const registerForPushNotifications = async () => {
   try {
-    if (!Device.isDevice) {
+    if (Platform.OS === 'web') {
       return {
         success: false,
-        message: 'Push notification memerlukan perangkat fisik.',
+        message: 'Push notification tidak didukung pada browser web.',
         token: null,
       };
     }
 
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('praktikum', {
-        name: 'Praktikum',
-        description: 'Pembukaan sesi, perubahan jadwal, dan keputusan izin.',
-        importance: AndroidImportance.HIGH,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#047857',
-      });
-    }
+    await ensureNotificationChannel();
+    const permissionResult = await ensureNotificationPermission();
 
-    let permission = await Notifications.getPermissionsAsync();
-
-    if (!permission.granted) {
-      permission = await Notifications.requestPermissionsAsync();
-    }
-
-    if (!permission.granted) {
+    if (!permissionResult.granted) {
       return {
         success: false,
-        message: 'Izin notifikasi belum diberikan.',
+        message: permissionResult.message,
+        token: null,
+      };
+    }
+
+    if (!Device.isDevice) {
+      return {
+        success: false,
+        message: 'Push token remote memerlukan perangkat fisik (notifikasi lokal tetap aktif).',
         token: null,
       };
     }
@@ -71,22 +182,35 @@ export const registerForPushNotifications = async () => {
       message: 'Push token berhasil diperoleh.',
       token: response.data,
     };
-  } catch (_error) {
+  } catch (error) {
+    console.warn('[notificationService] Gagal mengambil Expo Push Token:', error?.message || error);
     return {
       success: false,
-      message: 'Gagal mendaftarkan push notification.',
+      message: 'Gagal mendaftarkan push notification token (notifikasi lokal tetap dapat digunakan).',
       token: null,
     };
   }
 };
 
-// Mengirim notifikasi lokal untuk pengujian.
+// Mengirim notifikasi lokal instan dengan channel Android 'praktikum' (Expo SDK 58).
 export const sendLocalNotification = async ({
   title,
   body,
   data = {},
 }) => {
+  if (Platform.OS === 'web') {
+    return false;
+  }
+
   try {
+    await ensureNotificationChannel();
+
+    const permission = await Notifications.getPermissionsAsync();
+    if (!permission.granted) {
+      console.warn('[notificationService] Notifikasi dilewati karena izin OS belum diberikan:', title);
+      return false;
+    }
+
     await Notifications.scheduleNotificationAsync({
       content: {
         title,
@@ -94,11 +218,15 @@ export const sendLocalNotification = async ({
         data,
         sound: true,
       },
-      trigger: null,
+      // Pada Expo SDK 58 Android, ChannelAwareTriggerInput memastikan notifikasi memakai channel 'praktikum'
+      trigger: Platform.OS === 'android'
+        ? { channelId: PRACTICUM_NOTIFICATION_CHANNEL_ID }
+        : null,
     });
 
     return true;
-  } catch (_error) {
+  } catch (error) {
+    console.warn('[notificationService] Gagal menjadwalkan notifikasi lokal:', error);
     return false;
   }
 };
@@ -347,5 +475,178 @@ export const notifyPaymentFailedOrPending = async ({
       success: false,
       message: error.message || 'Gagal mengirim notifikasi pembayaran.',
     };
+  }
+};
+
+/**
+ * Notifikasi bagi Asprak ketika praktikan mengirimkan pengajuan izin baru (SRS-FT-13).
+ */
+export const notifyNewLeaveRequest = async ({
+  studentName = 'Praktikan',
+  sessionName = 'Praktikum',
+  requestId,
+}) => {
+  try {
+    await sendLocalNotification({
+      title: 'Pengajuan Izin Baru 📝',
+      body: `${studentName} mengajukan izin untuk ${sessionName}. Ketuk untuk meninjau.`,
+      data: {
+        type: 'new_leave_request',
+        requestId,
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Notifikasi pengajuan izin baru berhasil dikirim.',
+    };
+  } catch (error) {
+    console.error('Error notifyNewLeaveRequest:', error);
+    return {
+      success: false,
+      message: error.message || 'Gagal mengirim notifikasi pengajuan izin baru.',
+    };
+  }
+};
+
+/**
+ * Mengirim notifikasi uji coba untuk memverifikasi izin dan channel notifikasi perangkat (SRS-FT-14).
+ */
+export const sendTestNotification = async () => {
+  const permission = await ensureNotificationPermission();
+  if (!permission.granted) {
+    return {
+      success: false,
+      status: permission.status,
+      message: permission.message,
+    };
+  }
+
+  const sent = await sendLocalNotification({
+    title: 'Notifikasi Praktikum Aktif 🔔',
+    body: 'Perangkat ini siap menerima notifikasi sesi, jadwal, izin, dan pembayaran denda.',
+    data: {
+      type: 'test_notification',
+    },
+  });
+
+  return {
+    success: sent,
+    status: permission.status,
+    message: sent
+      ? 'Notifikasi uji berhasil dikirim.'
+      : 'Notifikasi uji gagal ditampilkan. Periksa pengaturan notifikasi perangkat.',
+  };
+};
+
+/**
+ * Membentuk ID dokumen deterministik yang aman untuk menyimpan Expo Push Token di Firestore.
+ *
+ * @param {string} token - Expo Push Token (mis. ExponentPushToken[xxxxx])
+ * @returns {string} ID dokumen alfanumerik yang aman untuk path Firestore
+ */
+export const buildPushTokenDocId = (token) =>
+  String(token || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 120);
+
+/**
+ * Mendaftarkan Expo Push Token perangkat lalu menyimpannya ke subkoleksi Firestore
+ * `users/{uid}/push_tokens/{tokenId}` agar backend/Expo Push API dapat mengirim
+ * Remote Push Notification saat aplikasi di background atau terminated.
+ *
+ * @param {string} uid - Firebase Auth UID pengguna yang sedang login
+ * @returns {Promise<{ success: boolean, token: string|null, message: string }>}
+ */
+export const syncUserPushToken = async (uid) => {
+  if (!uid || Platform.OS === 'web') {
+    return { success: false, token: null, message: 'Sinkronisasi push token hanya berlaku pada Android/iOS.' };
+  }
+
+  try {
+    const registration = await registerForPushNotifications();
+    if (!registration.success || !registration.token) {
+      return registration;
+    }
+
+    const token = registration.token;
+    const tokenDocId = buildPushTokenDocId(token);
+    const tokenRef = doc(db, 'users', uid, 'push_tokens', tokenDocId);
+
+    await setDoc(
+      tokenRef,
+      {
+        uid,
+        token,
+        platform: Platform.OS === 'ios' ? 'ios' : 'android',
+        deviceName: String(Device.modelName || Device.deviceName || 'Mobile Device').slice(0, 80),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    await AsyncStorage.setItem(PUSH_TOKEN_STORAGE_KEY, token);
+
+    return {
+      success: true,
+      token,
+      message: 'Expo Push Token berhasil disinkronkan ke Firestore.',
+    };
+  } catch (error) {
+    console.warn('[notificationService] Gagal menyimpan push token ke Firestore:', error?.message || error);
+    return {
+      success: false,
+      token: null,
+      message: error?.message || 'Gagal menyimpan push token perangkat.',
+    };
+  }
+};
+
+/**
+ * Menghapus Expo Push Token perangkat dari Firestore saat pengguna logout
+ * agar perangkat tidak lagi menerima push milik akun yang sudah keluar.
+ *
+ * @param {string} uid - Firebase Auth UID pengguna
+ * @returns {Promise<void>}
+ */
+export const removeUserPushToken = async (uid) => {
+  if (!uid || Platform.OS === 'web') return;
+
+  try {
+    const savedToken = await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
+    if (!savedToken) return;
+
+    const tokenDocId = buildPushTokenDocId(savedToken);
+    await deleteDoc(doc(db, 'users', uid, 'push_tokens', tokenDocId));
+    await AsyncStorage.removeItem(PUSH_TOKEN_STORAGE_KEY);
+  } catch (error) {
+    console.warn('[notificationService] Gagal menghapus push token saat logout:', error?.message || error);
+  }
+};
+
+/**
+ * Membaca Expo Push Token terakhir yang tersimpan di penyimpanan lokal perangkat.
+ *
+ * @returns {Promise<string|null>}
+ */
+export const getLastRegisteredPushToken = async () => {
+  try {
+    return await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
+  } catch (_error) {
+    return null;
+  }
+};
+
+/**
+ * Mengambil respons notifikasi terakhir untuk menangani deep-link saat aplikasi
+ * dibuka dari kondisi terminated (cold-start tap).
+ */
+export const getLastNotificationResponse = async () => {
+  if (Platform.OS === 'web') return null;
+  try {
+    return await Notifications.getLastNotificationResponseAsync();
+  } catch (_error) {
+    return null;
   }
 };

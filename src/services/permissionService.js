@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 
 import { db } from '../config/firebase';
+import { dispatchRemotePushNotification } from './remotePushDispatch';
 
 const COLLECTION_NAME = 'leave_requests';
 
@@ -102,6 +103,13 @@ export const submitLeaveRequest = async (payload) => {
       }
 
       transaction.set(requestRef, requestData);
+    });
+
+    // Picu remote push pengajuan izin baru ke Asprak pengelola lab sesi terkait
+    void dispatchRemotePushNotification({
+      type: 'new_leave_request',
+      requestId,
+      sessionId,
     });
 
     return {
@@ -237,6 +245,13 @@ export const reviewLeaveRequest = async (
         reviewedByUid: assistantUid,
         reviewedAt: serverTimestamp(),
       });
+    });
+
+    // Picu remote push keputusan izin ke praktikan pemilik pengajuan (background/terminated)
+    void dispatchRemotePushNotification({
+      type: 'leave_decision',
+      requestId,
+      decision,
     });
 
     return { success: true };

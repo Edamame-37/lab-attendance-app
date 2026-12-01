@@ -21,6 +21,7 @@ import {
   logoutUser,
   registerUser,
 } from '../services/authService';
+import { removeUserPushToken } from '../services/notificationService';
 
 const AuthContext = createContext(null);
 const getActiveRoleStorageKey = (uid) => `ppk.activeRole.${uid}`;
@@ -144,8 +145,13 @@ export const AuthProvider = ({ children }) => {
 
   const logout = useCallback(async () => {
     setAuthError(null);
-    const roleStorageKey = user?.uid ? getActiveRoleStorageKey(user.uid) : null;
+    const currentUid = user?.uid || null;
+    const roleStorageKey = currentUid ? getActiveRoleStorageKey(currentUid) : null;
     try {
+      // Hapus Expo Push Token perangkat dari Firestore sebelum mengakhiri sesi autentikasi
+      if (currentUid) {
+        await removeUserPushToken(currentUid);
+      }
       await logoutUser();
       clearSessionState();
       if (roleStorageKey) {

@@ -34,6 +34,7 @@ import {
   evaluateAttendanceLateness,
   createLateFineIfNeeded,
 } from './fineService.js';
+import { dispatchRemotePushNotification } from './remotePushDispatch.js';
 
 // Nama koleksi utama di Firestore
 export const COLLECTIONS = {
@@ -285,6 +286,8 @@ export const updateSession = async (sessionId, updateData) => {
       ...sanitizedUpdate,
       updatedAt: serverTimestamp(),
     });
+    // Picu remote push perubahan jadwal ke praktikan kelas terkait secara non-blocking
+    void dispatchRemotePushNotification({ type: 'schedule_changed', sessionId });
     return { success: true, message: 'Data sesi berhasil diperbarui' };
   } catch (error) {
     console.error('Error updateSession:', error);
@@ -345,6 +348,8 @@ export const openSession = async (sessionId, catatan = '') => {
     };
 
     await updateDoc(docRef, updatePayload);
+    // Picu remote push pembukaan sesi ke praktikan kelas terkait (background/terminated)
+    void dispatchRemotePushNotification({ type: 'session_opened', sessionId });
     return { success: true, message: 'Sesi praktikum berhasil dibuka' };
   } catch (error) {
     console.error('Error openSession:', error);

@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.edamame.labattendance",
+      "googleServicesFile": "./google-services.json",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"

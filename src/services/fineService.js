@@ -19,6 +19,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../config/firebase.js';
+import { dispatchRemotePushNotification } from './remotePushDispatch.js';
 
 export const FINES_COLLECTION = 'fines';
 export const LEAVE_REQUESTS_COLLECTION = 'leave_requests';
@@ -176,6 +177,12 @@ export const createLateFineIfNeeded = async ({
     };
 
     await setDoc(fineDocRef, finePayload);
+
+    // Picu remote push tagihan denda baru ke perangkat praktikan pemilik tagihan
+    void dispatchRemotePushNotification({
+      type: 'fine_created',
+      fineId: deterministicFineId,
+    });
 
     return {
       created: true,

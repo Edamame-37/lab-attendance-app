@@ -10,11 +10,12 @@ import {
 } from '../services/notificationService';
 
 export default function useFinePaymentNotifications() {
-  const { role, isAuthenticated } = useAuth();
+  const { role, isAuthenticated, user } = useAuth();
   const previousFines = useRef(null);
 
   useEffect(() => {
-    const studentId = auth.currentUser?.uid;
+    // Gunakan UID reaktif dari AuthContext dengan fallback auth.currentUser agar sinkron saat berganti akun
+    const studentId = user?.uid || auth.currentUser?.uid;
 
     if (!isAuthenticated || role !== 'praktikan' || !studentId) {
       previousFines.current = null;
@@ -84,5 +85,5 @@ export default function useFinePaymentNotifications() {
       unsubscribe();
       previousFines.current = null;
     };
-  }, [isAuthenticated, role]);
+  }, [isAuthenticated, role, user?.uid]);
 }

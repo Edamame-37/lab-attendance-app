@@ -514,6 +514,19 @@ service cloud.firestore {
         (!exists(leavePath) || get(leavePath).data.status != 'approved');
     }
 
+    // Validasi dokumen Expo Push Token pada subkoleksi users/{userId}/push_tokens/{tokenId}
+    function validPushTokenData(data, userId) {
+      return data.keys().hasAll(['uid', 'token', 'platform', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'token', 'platform', 'deviceName', 'updatedAt']) &&
+        data.uid == userId &&
+        data.token is string &&
+        (data.token.matches('^ExponentPushToken\\[.+\\]$') ||
+          data.token.matches('^ExpoPushToken\\[.+\\]$')) &&
+        data.platform in ['android', 'ios'] &&
+        data.get('deviceName', '') is string &&
+        data.updatedAt == request.time;
+    }
+
     match /users/{userId} {
       allow read: if isOwner(userId);
 
@@ -542,6 +555,14 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nama', 'updatedAt']);
 
       allow delete: if false;
+
+      // Subkoleksi token perangkat milik pengguna untuk pengiriman Remote Push Notification (FCM/Expo Push)
+      match /push_tokens/{tokenId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          isActiveUser() &&
+          validPushTokenData(request.resource.data, userId);
+      }
     }
 
     match /labs/{labId} {

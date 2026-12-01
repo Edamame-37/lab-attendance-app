@@ -1,10 +1,17 @@
-import React, { useMemo } from 'react';
-import { Alert, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, AppState, Linking, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
+import {
+  ensureNotificationPermission,
+  getLastRegisteredPushToken,
+  getNotificationPermissionState,
+  sendTestNotification,
+  syncUserPushToken,
+} from '@/services/notificationService';
 import { radius, spacing } from '@/theme';
 import type { PeranPengguna } from '@/types';
 
@@ -12,6 +19,83 @@ export default function ProfileScreen(): React.JSX.Element {
   const router = useRouter();
   const { userProfile, user, role, availableRoles, setActiveRole, logout } = useAuth();
   const { tema, modeTema, setModeTema } = useApp();
+  const [notifStatus, setNotifStatus] = useState<string>('undetermined');
+  const [pushTokenReady, setPushTokenReady] = useState<boolean>(false);
+  const [notifBusy, setNotifBusy] = useState<boolean>(false);
+
+  // Memuat status izin notifikasi dan status Expo Push Token perangkat saat layar dibuka
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadStatus = (): void => {
+      void Promise.all([
+        getNotificationPermissionState(),
+        getLastRegisteredPushToken(),
+      ]).then(([state, token]) => {
+        if (isMounted) {
+          setNotifStatus(state.status);
+          setPushTokenReady(Boolean(token));
+        }
+      });
+    };
+
+    loadStatus();
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        loadStatus();
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  const handleEnableNotifications = async (): Promise<void> => {
+    if (notifStatus === 'blocked') {
+      await Linking.openSettings();
+      return;
+    }
+
+    setNotifBusy(true);
+    try {
+      const result = await ensureNotificationPermission();
+      setNotifStatus(result.status);
+      if (result.granted && user?.uid) {
+        const syncRes = await syncUserPushToken(user.uid);
+        setPushTokenReady(Boolean(syncRes.success && syncRes.token));
+      }
+      Alert.alert(
+        result.granted ? 'Notifikasi Aktif' : 'Izin Notifikasi',
+        result.message,
+      );
+    } finally {
+      setNotifBusy(false);
+    }
+  };
+
+  const handleSendTestNotification = async (): Promise<void> => {
+    setNotifBusy(true);
+    try {
+      const result = await sendTestNotification();
+      setNotifStatus(result.status);
+      if (!result.success) {
+        Alert.alert('Notifikasi Belum Aktif', result.message);
+      }
+    } finally {
+      setNotifBusy(false);
+    }
+  };
+
+  const notificationStatusLabel =
+    notifStatus === 'granted'
+      ? 'Aktif'
+      : notifStatus === 'blocked'
+        ? 'Diblokir di Pengaturan OS'
+        : notifStatus === 'unsupported'
+          ? 'Hanya di Android/iOS'
+          : 'Belum diizinkan';
 
   const initials = useMemo(
     () => (userProfile?.nama || 'Pengguna')
@@ -111,6 +195,80 @@ export default function ProfileScreen(): React.JSX.Element {
         </View>
       ) : null}
 
+      {/* Pengaturan & Pengujian Notifikasi Perangkat (SRS-FT-14) */}
+      <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>Notifikasi</Text>
+        <View style={[styles.card, { backgroundColor: tema.surface, borderColor: tema.border }]}>
+          <View style={styles.settingRow}>
+            <Ionicons
+              name={notifStatus === 'granted' ? 'notifications' : 'notifications-off-outline'}
+              size={20}
+              color={notifStatus === 'granted' ? '#059669' : '#D97706'}
+            />
+            <Text style={[styles.rowText, { color: tema.textPrimary }]}>Status Notifikasi</Text>
+            <Text
+              style={[
+                styles.statusBadgeText,
+                { color: notifStatus === 'granted' ? '#059669' : '#D97706' },
+              ]}
+            >
+              {notificationStatusLabel}
+            </Text>
+          </View>
+
+          {notifStatus !== 'unsupported' ? (
+            <View style={styles.settingRow}>
+              <Ionicons
+                name={pushTokenReady ? 'cloud-done-outline' : 'cloud-offline-outline'}
+                size={20}
+                color={pushTokenReady ? '#059669' : tema.textMuted}
+              />
+              <Text style={[styles.rowText, { color: tema.textPrimary }]}>
+                Push Background / Terminated
+              </Text>
+              <Text
+                style={[
+                  styles.statusBadgeText,
+                  { color: pushTokenReady ? '#059669' : tema.textMuted },
+                ]}
+              >
+                {pushTokenReady ? 'Terdaftar' : 'Perlu APK FCM'}
+              </Text>
+            </View>
+          ) : null}
+
+          {notifStatus !== 'granted' && notifStatus !== 'unsupported' ? (
+            <TouchableOpacity
+              style={styles.settingRow}
+              onPress={() => void handleEnableNotifications()}
+              disabled={notifBusy}
+              accessibilityRole="button"
+            >
+              <Ionicons name="shield-checkmark-outline" size={20} color={tema.accent} />
+              <Text style={[styles.rowText, { color: tema.accent }]}>
+                {notifStatus === 'blocked' ? 'Buka Pengaturan Perangkat' : 'Aktifkan Notifikasi'}
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={tema.textSecondary} />
+            </TouchableOpacity>
+          ) : null}
+
+          {notifStatus !== 'unsupported' ? (
+            <TouchableOpacity
+              style={styles.settingRow}
+              onPress={() => void handleSendTestNotification()}
+              disabled={notifBusy}
+              accessibilityRole="button"
+            >
+              <Ionicons name="paper-plane-outline" size={20} color={tema.accent} />
+              <Text style={[styles.rowText, { color: tema.textPrimary }]}>
+                Kirim Notifikasi Uji
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={tema.textSecondary} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>Pengaturan</Text>
         <View style={[styles.card, { backgroundColor: tema.surface, borderColor: tema.border }]}>
@@ -145,5 +303,6 @@ const styles = StyleSheet.create({
   roleRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
   settingRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
   rowText: { flex: 1, fontSize: 13, fontWeight: '600' },
+  statusBadgeText: { fontSize: 12, fontWeight: '700' },
   version: { fontSize: 11, textAlign: 'center', marginTop: spacing.sm },
 });
