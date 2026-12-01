@@ -35,6 +35,8 @@ export interface ScreenContainerProps {
   contentContainerStyle?: StyleProp<ViewStyle>;
   /** Properti opsional untuk penyesuaian gaya area aman */
   style?: StyleProp<ViewStyle>;
+  /** Ref opsional untuk mengontrol ScrollView */
+  scrollRef?: React.RefObject<any>;
   /** Properti legacy opsional untuk kompatibilitas ke belakang */
   title?: string;
   badge?: string;
@@ -47,6 +49,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   showHeader = true,
   contentContainerStyle,
   style,
+  scrollRef,
 }) => {
   const { tema, modeTema } = useApp();
   const insets = useSafeAreaInsets();
@@ -97,6 +100,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
       <View style={styles.webCenteringOuter}>
         <View style={styles.mobileShell}>
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
