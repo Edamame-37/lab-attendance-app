@@ -2,23 +2,33 @@
  * @file src/components/asisten/AttendanceRecapCard.js
  * @author Farrel (feature/lab-attendance-firestore)
  * @description Komponen kartu rekapitulasi presensi real-time untuk asisten (SRS-FT-04).
- * Menampilkan statistik kehadiran terkini dan daftar praktikan yang sudah presensi.
+ * Menampilkan statistik kehadiran (Total Hadir, Tepat Waktu, Terlambat) dan daftar praktikan yang sudah presensi.
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, FlatList, ActivityIndicator } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ActivityIndicator,
+  TouchableOpacity,
+} from 'react-native';
 import { useApp } from '../../context/AppContext';
+import { EmptyState } from '../common/EmptyState';
 
 export const AttendanceRecapCard = ({
   session,
   attendances = [],
+  allAttendances,
   loading = false,
+  onSelectAttendance,
 }) => {
   const { tema } = useApp();
+  const sourceStats = Array.isArray(allAttendances) ? allAttendances : attendances;
 
-  const totalHadir = attendances.filter((a) => a.statusKehadiran === 'HADIR').length;
-  const totalIzin = attendances.filter((a) => a.statusKehadiran === 'IZIN').length;
-  const totalSakit = attendances.filter((a) => a.statusKehadiran === 'SAKIT').length;
+  const totalHadir = sourceStats.length;
+  const totalTepatWaktu = sourceStats.filter((a) => !a.isLate).length;
+  const totalTerlambat = sourceStats.filter((a) => Boolean(a.isLate)).length;
 
   return (
     <View style={[styles.card, { backgroundColor: tema.surface, borderColor: tema.border }]}>
@@ -45,41 +55,39 @@ export const AttendanceRecapCard = ({
         </View>
       </View>
 
-      {/* Ringkasan Angka Statistik */}
+      {/* Ringkasan Angka Statistik (Total Hadir, Tepat Waktu, Terlambat) */}
       <View style={[styles.statsContainer, { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle }]}>
         <View style={styles.statBox}>
-          <Text style={[styles.statValue, { color: tema.statusHadir || '#16A34A' }]}>
+          <Text style={[styles.statValue, { color: tema.textPrimary }]}>
             {totalHadir}
           </Text>
-          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Hadir</Text>
+          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Total Hadir</Text>
         </View>
         <View style={[styles.statDivider, { backgroundColor: tema.borderSubtle }]} />
         <View style={styles.statBox}>
-          <Text style={[styles.statValue, { color: tema.statusIzin || '#D97706' }]}>
-            {totalIzin}
+          <Text style={[styles.statValue, { color: tema.statusHadir || '#16A34A' }]}>
+            {totalTepatWaktu}
           </Text>
-          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Izin</Text>
+          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Tepat Waktu</Text>
         </View>
         <View style={[styles.statDivider, { backgroundColor: tema.borderSubtle }]} />
         <View style={styles.statBox}>
-          <Text style={[styles.statValue, { color: tema.statusSakit || '#DC2626' }]}>
-            {totalSakit}
+          <Text style={[styles.statValue, { color: '#D97706' }]}>
+            {totalTerlambat}
           </Text>
-          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Sakit</Text>
-        </View>
-        <View style={[styles.statDivider, { backgroundColor: tema.borderSubtle }]} />
-        <View style={styles.statBox}>
-          <Text style={[styles.statValue, { color: tema.textPrimary }]}>
-            {attendances.length}
-          </Text>
-          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Total</Text>
+          <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Terlambat</Text>
         </View>
       </View>
 
       {/* Daftar Kehadiran Real-Time */}
-      <Text style={[styles.sectionHeading, { color: tema.textSecondary }]}>
-        Daftar Masuk ({attendances.length})
-      </Text>
+      <View style={styles.listHeaderRow}>
+        <Text style={[styles.sectionHeading, { color: tema.textSecondary }]}>
+          Daftar Kehadiran ({attendances.length})
+        </Text>
+        {onSelectAttendance && attendances.length > 0 ? (
+          <Text style={[styles.tapHint, { color: tema.textMuted }]}>Ketuk untuk detail</Text>
+        ) : null}
+      </View>
 
       {loading ? (
         <View style={styles.emptyContainer}>
@@ -89,68 +97,71 @@ export const AttendanceRecapCard = ({
           </Text>
         </View>
       ) : attendances.length === 0 ? (
-        <View style={[styles.emptyContainer, { backgroundColor: tema.surfaceRaised }]}>
-          <Text style={[styles.emptyText, { color: tema.textMuted }]}>
-            Belum ada praktikan yang melakukan presensi pada sesi ini.
-          </Text>
-        </View>
+        <EmptyState
+          iconName="people-outline"
+          title={sourceStats.length === 0 ? 'Belum Ada Presensi Masuk' : 'Data Tidak Ditemukan'}
+          description={
+            sourceStats.length === 0
+              ? 'Belum ada praktikan yang melakukan presensi pada sesi ini.'
+              : 'Tidak ada data praktikan yang sesuai dengan pencarian atau filter yang dipilih.'
+          }
+        />
       ) : (
-        <FlatList
-          data={attendances}
-          keyExtractor={(item) => item.id || item.studentId + item.timestamp}
-          scrollEnabled={false}
-          renderItem={({ item, index }) => (
-            <View
-              style={[
-                styles.attendanceRow,
-                { borderBottomColor: tema.borderSubtle },
-                index === attendances.length - 1 && { borderBottomWidth: 0 },
-              ]}
-            >
-              <View style={styles.studentInfo}>
-                <Text style={[styles.studentName, { color: tema.textPrimary }]}>
-                  {item.studentName}
-                </Text>
-                <Text style={[styles.studentNim, { color: tema.textSecondary }]}>
-                  {item.studentNim} • {item.studentClass || item.kelasPraktikan || '-'}
-                </Text>
-              </View>
-
-              <View style={styles.statusCol}>
-                <View
-                  style={[
-                    styles.statusPill,
-                    item.statusKehadiran === 'HADIR' && {
-                      backgroundColor: tema.statusHadirBg || '#DCFCE7',
-                    },
-                    item.statusKehadiran === 'IZIN' && {
-                      backgroundColor: '#FEF3C7',
-                    },
-                    item.statusKehadiran === 'SAKIT' && {
-                      backgroundColor: '#FEE2E2',
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusPillText,
-                      item.statusKehadiran === 'HADIR' && {
-                        color: tema.statusHadir || '#16A34A',
-                      },
-                      item.statusKehadiran === 'IZIN' && { color: '#D97706' },
-                      item.statusKehadiran === 'SAKIT' && { color: '#DC2626' },
-                    ]}
-                  >
-                    {item.statusKehadiran}
+        <View>
+          {attendances.map((item, index) => {
+            const isLate = Boolean(item.isLate);
+            const RowWrapper = onSelectAttendance ? TouchableOpacity : View;
+            return (
+              <RowWrapper
+                key={item.id || `${item.studentId}-${index}`}
+                onPress={onSelectAttendance ? () => onSelectAttendance(item) : undefined}
+                style={[
+                  styles.attendanceRow,
+                  { borderBottomColor: tema.borderSubtle },
+                  index === attendances.length - 1 && { borderBottomWidth: 0 },
+                ]}
+              >
+                <View style={styles.studentInfo}>
+                  <Text style={[styles.studentName, { color: tema.textPrimary }]}>
+                    {item.studentName}
+                  </Text>
+                  <Text style={[styles.studentNim, { color: tema.textSecondary }]}>
+                    {item.studentNim} · {item.studentClass || item.kelasPraktikan || '-'}
                   </Text>
                 </View>
-                <Text style={[styles.timeText, { color: tema.textMuted }]}>
-                  {item.waktuPresensi || '-'}
-                </Text>
-              </View>
-            </View>
-          )}
-        />
+
+                <View style={styles.statusCol}>
+                  <View
+                    style={[
+                      styles.statusPill,
+                      {
+                        backgroundColor: isLate
+                          ? '#FEF3C7'
+                          : tema.statusHadirBg || '#DCFCE7',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.statusPillText,
+                        {
+                          color: isLate
+                            ? '#B45309'
+                            : tema.statusHadir || '#16A34A',
+                        },
+                      ]}
+                    >
+                      {isLate ? `TERLAMBAT (+${item.lateMinutes || 1}m)` : 'TEPAT WAKTU'}
+                    </Text>
+                  </View>
+                  <Text style={[styles.timeText, { color: tema.textMuted }]}>
+                    {item.waktuPresensi || '-'}
+                  </Text>
+                </View>
+              </RowWrapper>
+            );
+          })}
+        </View>
       )}
     </View>
   );
@@ -161,7 +172,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    marginVertical: 8,
+    marginVertical: 4,
   },
   headerRow: {
     flexDirection: 'row',
@@ -219,12 +230,21 @@ const styles = StyleSheet.create({
     height: '70%',
     alignSelf: 'center',
   },
+  listHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
   sectionHeading: {
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginBottom: 8,
+  },
+  tapHint: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   attendanceRow: {
     flexDirection: 'row',
@@ -253,7 +273,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   statusPillText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
   },
   timeText: {
@@ -265,6 +285,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
   },
   emptyText: {
     fontSize: 12,
@@ -273,4 +294,3 @@ const styles = StyleSheet.create({
 });
 
 export default AttendanceRecapCard;
-
