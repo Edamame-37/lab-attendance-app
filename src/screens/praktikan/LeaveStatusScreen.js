@@ -1,37 +1,40 @@
-
 import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   FlatList,
   ActivityIndicator,
+  TouchableOpacity,
   StyleSheet,
+  SafeAreaView,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { subscribeStudentLeaveRequests } from '../../services/permissionService';
 import { AIBadge } from '../../components/common/AIBadge';
 
-const getStatusBadge = (status) => {
+const getStatusBadge = (status, tema) => {
   switch (status) {
     case 'approved':
       return {
         label: 'DISETUJUI',
-        color: '#059669',
-        backgroundColor: '#D1FAE5',
+        color: tema.statusHadir,
+        backgroundColor: tema.statusHadirSurface,
       };
     case 'rejected':
       return {
         label: 'DITOLAK',
         color: '#DC2626',
-        backgroundColor: '#FEE2E2',
+        backgroundColor: 'rgba(220, 38, 38, 0.12)',
       };
     default:
       return {
         label: 'MENUNGGU',
-        color: '#D97706',
-        backgroundColor: '#FEF3C7',
+        color: tema.statusSakit,
+        backgroundColor: tema.statusSakitSurface,
       };
   }
 };
@@ -39,6 +42,7 @@ const getStatusBadge = (status) => {
 export const LeaveStatusScreen = () => {
   const { user } = useAuth();
   const { tema } = useApp();
+  const router = useRouter();
 
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(Boolean(user?.uid));
@@ -64,7 +68,7 @@ export const LeaveStatusScreen = () => {
   }, [user?.uid]);
 
   const renderItem = ({ item }) => {
-    const statusStyle = getStatusBadge(item.status);
+    const statusStyle = getStatusBadge(item.status, tema);
 
     return (
       <View style={[
@@ -114,7 +118,7 @@ export const LeaveStatusScreen = () => {
         />
 
         {item.status === 'pending' ? (
-          <Text style={styles.pendingInfo}>
+          <Text style={[styles.pendingInfo, { color: tema.statusSakit }]}>
             Pengajuan sedang menunggu verifikasi Asisten.
           </Text>
         ) : (
@@ -129,56 +133,98 @@ export const LeaveStatusScreen = () => {
     );
   };
 
-  if (loading) {
-    return (
-      <View style={[
-        styles.center,
-        { backgroundColor: tema.canvas },
-      ]}>
-        <ActivityIndicator size="large" color={tema.accent} />
-        <Text style={[
-          styles.loadingText,
-          { color: tema.textSecondary },
-        ]}>
-          Memuat riwayat izin...
+  const header = (
+    <View style={[
+      styles.navHeader,
+      { backgroundColor: tema.surface, borderBottomColor: tema.border },
+    ]}>
+      <TouchableOpacity
+        style={styles.backBtn}
+        onPress={() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace('/(tabs)');
+          }
+        }}
+      >
+        <Ionicons name="arrow-back" size={22} color={tema.textPrimary} />
+        <Text style={[styles.backText, { color: tema.textPrimary }]}>
+          Kembali
+        </Text>
+      </TouchableOpacity>
+
+      <View style={styles.navTitleWrap}>
+        <Text style={[styles.navTitle, { color: tema.textPrimary }]}>
+          Status Pengajuan Izin
+        </Text>
+        <Text style={[styles.navSubtitle, { color: tema.textSecondary }]}>
+          Pantau keputusan pengajuan izin
         </Text>
       </View>
+    </View>
+  );
+
+  if (loading) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+        <View style={[styles.container, { backgroundColor: tema.canvas }]}>
+          {header}
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={tema.accent} />
+            <Text style={[
+              styles.loadingText,
+              { color: tema.textSecondary },
+            ]}>
+              Memuat riwayat izin...
+            </Text>
+          </View>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={[
-      styles.container,
-      { backgroundColor: tema.canvas },
-    ]}>
-      <Text style={[
-        styles.title,
-        { color: tema.textPrimary },
-      ]}>
-        Status Pengajuan Izin Saya
-      </Text>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+      <View style={[styles.container, { backgroundColor: tema.canvas }]}>
+        {header}
 
-      <FlatList
-        data={requests}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        ListEmptyComponent={
-          <Text style={[
-            styles.emptyText,
-            { color: tema.textMuted },
-          ]}>
-            Belum ada riwayat pengajuan izin.
-          </Text>
-        }
-      />
-    </View>
+        <FlatList
+          data={requests}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Ionicons
+                name="document-text-outline"
+                size={34}
+                color={tema.textMuted}
+              />
+              <Text style={[
+                styles.emptyText,
+                { color: tema.textMuted },
+              ]}>
+                Belum ada riwayat pengajuan izin.
+              </Text>
+            </View>
+          }
+        />
+      </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
   container: {
     flex: 1,
-    padding: 16,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
   },
   center: {
     flex: 1,
@@ -186,18 +232,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  title: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: 12,
+  navHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  backText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  navTitleWrap: {
+    flex: 1,
+  },
+  navTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  navSubtitle: {
+    fontSize: 11,
+    marginTop: 1,
   },
   loadingText: {
     marginTop: 8,
     fontSize: 13,
   },
-  card: {
+  list: {
     padding: 16,
-    borderRadius: 8,
+    paddingBottom: 40,
+    flexGrow: 1,
+  },
+  card: {
+    padding: 14,
+    borderRadius: 14,
     marginBottom: 12,
     borderWidth: 1,
   },
@@ -215,34 +289,40 @@ const styles = StyleSheet.create({
   },
   statusChip: {
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   statusChipText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
   },
   sectionLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
+    marginTop: 10,
     marginBottom: 5,
   },
   reasonText: {
-    fontSize: 14,
+    fontSize: 13,
+    lineHeight: 19,
     marginBottom: 6,
   },
   pendingInfo: {
     fontSize: 12,
-    color: '#D97706',
     marginTop: 8,
   },
   reviewerInfo: {
     fontSize: 12,
     marginTop: 8,
   },
+  emptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+  },
   emptyText: {
     textAlign: 'center',
-    marginTop: 30,
-    fontSize: 14,
+    marginTop: 8,
+    fontSize: 13,
   },
 });

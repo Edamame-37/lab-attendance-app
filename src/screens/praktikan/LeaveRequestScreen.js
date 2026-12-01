@@ -8,15 +8,22 @@ import {
   Alert,
   StyleSheet,
   ScrollView,
+  SafeAreaView,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 
 import { useAuth } from '../../context/AuthContext';
+import { useApp } from '../../context/AppContext';
 import { subscribeToSessions } from '../../services/firestoreService';
 import { submitLeaveRequest } from '../../services/permissionService';
 import { analyzeSentiment } from '../../services/aiService';
 
 export const LeaveRequestScreen = ({ navigation, route }) => {
   const { user, userProfile } = useAuth();
+  const { tema } = useApp();
+  const router = useRouter();
+
   const requestedSessionId = route?.params?.session?.id || '';
   const userClass = userProfile?.kelas || '';
 
@@ -28,25 +35,17 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Mengambil sesi yang dibuka dan sesuai dengan kelas Praktikan.
   useEffect(() => {
-    if (!userClass) {
-      setSessions([]);
-      setSelectedSessionId('');
-      setLoadingSessions(false);
-      return undefined;
-    }
-
-    setLoadingSessions(true);
-
     const unsubscribe = subscribeToSessions(
       (data) => {
-        const activeSessions = data.filter(
-          (item) =>
-            (item.status === 'open' ||
-              item.statusSesi === 'DIBUKA') &&
-            item.kelas === userClass
-        );
+        const activeSessions = userClass
+          ? data.filter(
+            (item) =>
+              (item.status === 'open' ||
+                item.statusSesi === 'DIBUKA') &&
+              item.kelas === userClass
+          )
+          : [];
 
         setSessions(activeSessions);
 
@@ -86,20 +85,15 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
     return () => unsubscribe();
   }, [requestedSessionId, userClass]);
 
-  // Mencari sesi yang dipilih.
   const selectedSession = sessions.find(
     (item) => item.id === selectedSessionId
   );
 
-  // Mengirim pengajuan izin dan menganalisis alasan.
   const handleSubmit = async () => {
     const trimmedReason = reason.trim();
 
     if (!user?.uid || !userProfile) {
-      Alert.alert(
-        'Profil Tidak Tersedia',
-        'Silakan login kembali.'
-      );
+      Alert.alert('Profil Tidak Tersedia', 'Silakan login kembali.');
       return;
     }
 
@@ -138,20 +132,14 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
     setSubmitting(true);
 
     try {
-      // Analisis sentimen menggunakan model AI EDOM lokal.
       let aiResult;
 
       try {
         aiResult = analyzeSentiment(trimmedReason);
-
         console.log('[AI EDOM] Hasil analisis:', aiResult);
       } catch (aiError) {
-        console.error(
-          '[AI EDOM] Gagal menganalisis:',
-          aiError
-        );
+        console.error('[AI EDOM] Gagal menganalisis:', aiError);
 
-        // Pengajuan tetap dapat dilakukan jika analisis gagal.
         aiResult = {
           category: null,
           status: 'analysis_error',
@@ -160,7 +148,6 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
         };
       }
 
-      // AI hanya memberikan hasil analisis, bukan keputusan izin.
       await submitLeaveRequest({
         studentId: user.uid,
         studentName: userProfile.nama,
@@ -195,220 +182,403 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
 
       Alert.alert(
         'Gagal Mengirim',
-        error.message ||
-          'Pengajuan izin gagal disimpan. Silakan coba kembali.'
+        error.message || 'Pengajuan izin gagal disimpan. Silakan coba kembali.'
       );
     } finally {
       setSubmitting(false);
     }
   };
 
+  const goBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)');
+    }
+  };
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>
-        Pengajuan Izin Praktikum
-      </Text>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+      <View style={[styles.container, { backgroundColor: tema.canvas }]}>
+        <View
+          style={[
+            styles.navHeader,
+            {
+              backgroundColor: tema.surface,
+              borderBottomColor: tema.border,
+            },
+          ]}
+        >
+          <TouchableOpacity style={styles.backBtn} onPress={goBack}>
+            <Ionicons name="arrow-back" size={22} color={tema.textPrimary} />
+            <Text style={[styles.backText, { color: tema.textPrimary }]}>
+              Kembali
+            </Text>
+          </TouchableOpacity>
 
-      {/* Pilihan sesi praktikum */}
-      <View style={styles.card}>
-        <Text style={styles.label}>
-          Pilih Sesi Praktikum
-        </Text>
+          <View style={styles.navTitleWrap}>
+            <Text style={[styles.navTitle, { color: tema.textPrimary }]}>
+              Pengajuan Izin
+            </Text>
+            <Text style={[styles.navSubtitle, { color: tema.textSecondary }]}>
+              Ajukan izin ketidakhadiran praktikum
+            </Text>
+          </View>
+        </View>
 
-        {loadingSessions ? (
-          <ActivityIndicator color="#2563EB" />
-        ) : sessions.length === 0 ? (
-          <Text style={styles.helperText}>
-            Belum ada sesi praktikum yang dibuka untuk kelasmu.
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: tema.surface,
+              borderColor: tema.border,
+            },
+          ]}
+        >
+          <View style={styles.sectionHeader}>
+            <Ionicons
+              name="calendar-outline"
+              size={19}
+              color={tema.accent}
+            />
+            <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>
+              Pilih Sesi Praktikum
+            </Text>
+          </View>
+
+          <Text style={[styles.description, { color: tema.textSecondary }]}>
+            Pilih sesi praktikum yang tidak dapat kamu hadiri.
           </Text>
-        ) : (
-          sessions.map((item) => {
-            const sessionName =
-              item.namaPraktikum ||
-              item.topikMateri ||
-              item.name ||
-              'Sesi Praktikum';
 
-            const isSelected = selectedSessionId === item.id;
+          {loadingSessions ? (
+            <ActivityIndicator
+              color={tema.accent}
+              style={styles.loader}
+            />
+          ) : sessions.length === 0 ? (
+            <Text style={[styles.emptyText, { color: tema.textMuted }]}>
+              Belum ada sesi praktikum yang dibuka untuk kelasmu.
+            </Text>
+          ) : (
+            sessions.map((item) => {
+              const sessionName =
+                item.namaPraktikum ||
+                item.topikMateri ||
+                item.name ||
+                'Sesi Praktikum';
 
-            return (
-              <TouchableOpacity
-                key={item.id}
-                style={[
-                  styles.sessionOption,
-                  isSelected && styles.sessionOptionActive,
-                ]}
-                onPress={() => setSelectedSessionId(item.id)}
-                disabled={submitting}
-              >
-                <Text
+              const isSelected = selectedSessionId === item.id;
+
+              return (
+                <TouchableOpacity
+                  key={item.id}
                   style={[
-                    styles.sessionOptionText,
-                    isSelected && styles.sessionOptionTextActive,
+                    styles.sessionOption,
+                    {
+                      backgroundColor: isSelected
+                        ? tema.accentSurface
+                        : tema.surface,
+                      borderColor: isSelected
+                        ? tema.accent
+                        : tema.border,
+                    },
                   ]}
+                  onPress={() => setSelectedSessionId(item.id)}
+                  disabled={submitting}
+                  activeOpacity={0.8}
                 >
-                  {sessionName}
-                </Text>
+                  <View style={styles.sessionInfo}>
+                    <Text
+                      style={[
+                        styles.sessionName,
+                        {
+                          color: isSelected
+                            ? tema.accentText
+                            : tema.textPrimary,
+                        },
+                      ]}
+                    >
+                      {sessionName}
+                    </Text>
 
-                <Text style={styles.sessionStatus}>
-                  {isSelected ? 'Dipilih' : 'Pilih sesi'}
-                </Text>
-              </TouchableOpacity>
-            );
-          })
-        )}
-      </View>
+                    <Text
+                      style={[
+                        styles.sessionStatus,
+                        { color: tema.textSecondary },
+                      ]}
+                    >
+                      {item.kelas || 'Kelas tidak tersedia'}
+                    </Text>
+                  </View>
 
-      {/* Form alasan izin */}
-      <View style={styles.card}>
-        <Text style={styles.label}>
-          Alasan Ketidakhadiran
-        </Text>
+                  <Ionicons
+                    name={
+                      isSelected
+                        ? 'checkmark-circle'
+                        : 'ellipse-outline'
+                    }
+                    size={21}
+                    color={isSelected ? tema.accent : tema.textMuted}
+                  />
+                </TouchableOpacity>
+              );
+            })
+          )}
+        </View>
 
-        <TextInput
-          style={styles.input}
-          placeholder="Tuliskan alasan izin secara jelas..."
-          multiline
-          numberOfLines={5}
-          maxLength={1000}
-          value={reason}
-          onChangeText={setReason}
-          editable={!submitting}
-          textAlignVertical="top"
-        />
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: tema.surface,
+              borderColor: tema.border,
+            },
+          ]}
+        >
+          <View style={styles.sectionHeader}>
+            <Ionicons
+              name="create-outline"
+              size={19}
+              color={tema.accent}
+            />
+            <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>
+              Alasan Ketidakhadiran
+            </Text>
+          </View>
 
-        <Text style={styles.helperText}>
-          Minimal 10 dan maksimal 1.000 karakter.
-          Pengajuan akan menunggu verifikasi Asisten.
-        </Text>
+          <Text style={[styles.description, { color: tema.textSecondary }]}>
+            Jelaskan alasan izin secara jelas dan sesuai keadaan.
+          </Text>
 
-        <Text style={styles.characterCount}>
-          {reason.length}/1000 karakter
-        </Text>
-      </View>
+          <TextInput
+            style={[
+              styles.input,
+              {
+                color: tema.textPrimary,
+                backgroundColor: tema.surfaceRaised,
+                borderColor: tema.border,
+              },
+            ]}
+            placeholder="Tuliskan alasan izin secara jelas..."
+            placeholderTextColor={tema.textMuted}
+            multiline
+            numberOfLines={5}
+            value={reason}
+            onChangeText={setReason}
+            editable={!submitting}
+            textAlignVertical="top"
+            maxLength={1000}
+          />
 
-      {/* Tombol mengirim pengajuan */}
-      <TouchableOpacity
-        style={[
-          styles.submitBtn,
-          (
+          <Text style={[styles.helperText, { color: tema.textMuted }]}>
+            Minimal 10 karakter · {reason.length}/1000
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.notice,
+            {
+              backgroundColor: tema.accentSurface,
+              borderColor: tema.border,
+            },
+          ]}
+        >
+          <Ionicons
+            name="information-circle-outline"
+            size={20}
+            color={tema.accent}
+          />
+          <Text style={[styles.noticeText, { color: tema.accentText }]}>
+            Pengajuan akan dianalisis oleh AI sebagai informasi pendukung
+            dan menunggu keputusan Asisten.
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          style={[
+            styles.submitBtn,
+            { backgroundColor: tema.accent },
+            (submitting ||
+              loadingSessions ||
+              sessions.length === 0 ||
+              !selectedSession) &&
+              styles.submitBtnDisabled,
+          ]}
+          onPress={handleSubmit}
+          disabled={
             submitting ||
             loadingSessions ||
             sessions.length === 0 ||
             !selectedSession
-          ) && styles.submitBtnDisabled,
-        ]}
-        onPress={handleSubmit}
-        disabled={
-          submitting ||
-          loadingSessions ||
-          sessions.length === 0 ||
-          !selectedSession
-        }
-      >
-        {submitting ? (
-          <View style={styles.loadingRow}>
-            <ActivityIndicator color="#FFFFFF" size="small" />
-            <Text style={styles.submitBtnText}>
-              {' '}Menganalisis dan Mengirim...
-            </Text>
-          </View>
-        ) : (
-          <Text style={styles.submitBtnText}>
-            Kirim Pengajuan Izin
-          </Text>
-        )}
-      </TouchableOpacity>
-    </ScrollView>
+          }
+          activeOpacity={0.8}
+        >
+          {submitting ? (
+            <View style={styles.loadingRow}>
+              <ActivityIndicator color="#FFFFFF" size="small" />
+              <Text style={styles.submitBtnText}>
+                Menganalisis dan Mengirim...
+              </Text>
+            </View>
+          ) : (
+            <>
+              <Ionicons name="send-outline" size={17} color="#FFFFFF" />
+              <Text style={styles.submitBtnText}>
+                Kirim Pengajuan Izin
+              </Text>
+            </>
+          )}
+        </TouchableOpacity>
+        </ScrollView>
+      </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
   container: {
-    flexGrow: 1,
-    padding: 16,
-    backgroundColor: '#F9FAFB',
+    flex: 1,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
   },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 16,
+  navHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  card: {
-    backgroundColor: '#FFFFFF',
-    padding: 16,
-    borderRadius: 8,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#6B7280',
-    marginBottom: 10,
-  },
-  sessionOption: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  sessionOptionActive: {
-    borderColor: '#2563EB',
-    backgroundColor: '#EFF6FF',
-  },
-  sessionOptionText: {
+  backText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#374151',
   },
-  sessionOptionTextActive: {
-    color: '#1D4ED8',
+  navTitleWrap: {
+    flex: 1,
+  },
+  navTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  navSubtitle: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  content: {
+    padding: 16,
+    paddingBottom: 40,
+  },
+  card: {
+    padding: 14,
+    borderRadius: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  description: {
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 6,
+    marginBottom: 14,
+  },
+  loader: {
+    marginVertical: 18,
+  },
+  emptyText: {
+    fontSize: 12,
+    paddingVertical: 12,
+  },
+  sessionOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderWidth: 1,
+    borderRadius: 10,
+    marginBottom: 8,
+  },
+  sessionInfo: {
+    flex: 1,
+    marginRight: 10,
+  },
+  sessionName: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   sessionStatus: {
     fontSize: 11,
-    color: '#6B7280',
     marginTop: 4,
   },
   input: {
+    minHeight: 115,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 6,
+    borderRadius: 10,
     padding: 12,
-    fontSize: 14,
-    color: '#111827',
-    minHeight: 110,
+    fontSize: 13,
+    lineHeight: 19,
   },
   helperText: {
     fontSize: 11,
-    color: '#9CA3AF',
-    marginTop: 8,
-  },
-  characterCount: {
-    fontSize: 11,
-    color: '#6B7280',
+    marginTop: 7,
     textAlign: 'right',
-    marginTop: 4,
+  },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 14,
+    gap: 8,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 17,
   },
   submitBtn: {
-    backgroundColor: '#2563EB',
-    paddingVertical: 14,
-    borderRadius: 8,
+    minHeight: 46,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 10,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   submitBtnDisabled: {
-    backgroundColor: '#93C5FD',
+    opacity: 0.5,
   },
   loadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
   },
   submitBtnText: {
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from 'react';
 import {
   View,
@@ -8,7 +7,10 @@ import {
   ActivityIndicator,
   Alert,
   StyleSheet,
+  SafeAreaView,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
@@ -31,19 +33,15 @@ const formatDate = (timestamp) => {
 };
 
 const getStatusLabel = (status) => {
-  switch (status) {
-    case 'approved':
-      return 'DISETUJUI';
-    case 'rejected':
-      return 'DITOLAK';
-    default:
-      return 'MENUNGGU';
-  }
+  if (status === 'approved') return 'Disetujui';
+  if (status === 'rejected') return 'Ditolak';
+  return 'Menunggu';
 };
 
 export const LeaveReviewScreen = () => {
   const { user, userProfile } = useAuth();
   const { tema } = useApp();
+  const router = useRouter();
 
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -69,17 +67,17 @@ export const LeaveReviewScreen = () => {
 
   const handleReview = (requestId, decision) => {
     const isApprove = decision === 'approved';
-    const message = isApprove
-      ? 'Apakah kamu yakin ingin MENYETUJUI pengajuan izin ini?\n\nPengajuan yang disetujui berstatus Tidak Hadir dengan Izin (Excused Absence). Praktikan dibebaskan dari denda keterlambatan dan status kehadiran tidak diubah menjadi hadir.'
-      : 'Apakah kamu yakin ingin MENOLAK pengajuan izin ini?';
 
     Alert.alert(
       'Konfirmasi Keputusan',
-      message,
+      isApprove
+        ? 'Setujui pengajuan izin ini? Praktikan akan berstatus Tidak Hadir dengan Izin dan dibebaskan dari denda keterlambatan.'
+        : 'Tolak pengajuan izin ini?',
       [
         { text: 'Batal', style: 'cancel' },
         {
-          text: isApprove ? 'Setujui (Bebas Denda)' : 'Tolak',
+          text: isApprove ? 'Setujui' : 'Tolak',
+          style: isApprove ? 'default' : 'destructive',
           onPress: async () => {
             setProcessingId(requestId);
 
@@ -93,13 +91,10 @@ export const LeaveReviewScreen = () => {
 
               Alert.alert(
                 'Berhasil',
-                `Pengajuan berhasil ${
-                  decision === 'approved' ? 'disetujui' : 'ditolak'
-                }.`
+                `Pengajuan berhasil ${isApprove ? 'disetujui' : 'ditolak'}.`
               );
             } catch (error) {
               console.error('Gagal menyimpan keputusan:', error);
-
               Alert.alert(
                 'Gagal',
                 error.message || 'Keputusan tidak dapat disimpan.'
@@ -117,125 +112,105 @@ export const LeaveReviewScreen = () => {
     const isPending = item.status === 'pending';
     const isProcessing = processingId === item.id;
 
+    const statusColor =
+      item.status === 'approved'
+        ? tema.statusHadir || '#059669'
+        : item.status === 'rejected'
+          ? '#DC2626'
+          : tema.statusSakit || '#D97706';
+
+    const statusBackground =
+      item.status === 'approved'
+        ? tema.statusHadirSurface || '#ECFDF5'
+        : item.status === 'rejected'
+          ? 'rgba(220, 38, 38, 0.12)'
+          : tema.statusSakitSurface || '#FFFBEB';
+
     return (
       <View style={[
         styles.card,
-        {
-          backgroundColor: tema.surface,
-          borderColor: tema.border,
-        },
+        { backgroundColor: tema.surface, borderColor: tema.border },
       ]}>
         <View style={styles.headerRow}>
           <View style={styles.studentInfo}>
-            <Text style={[
-              styles.studentName,
-              { color: tema.textPrimary },
-            ]}>
+            <Text style={[styles.studentName, { color: tema.textPrimary }]}>
               {item.studentName || 'Nama tidak tersedia'}
             </Text>
-
-            <Text style={[
-              styles.studentNim,
-              { color: tema.textSecondary },
-            ]}>
+            <Text style={[styles.studentNim, { color: tema.textSecondary }]}>
               NIM: {item.studentNim || '-'}
             </Text>
           </View>
 
-          <Text
-            style={[
-              styles.statusLabel,
-              item.status === 'approved' && styles.approved,
-              item.status === 'rejected' && styles.rejected,
-              isPending && styles.pending,
-            ]}
-          >
-            {getStatusLabel(item.status)}
+          <View style={[styles.statusBadge, { backgroundColor: statusBackground }]}>
+            <Text style={[styles.statusText, { color: statusColor }]}>
+              {getStatusLabel(item.status)}
+            </Text>
+          </View>
+        </View>
+
+        <View style={[styles.divider, { backgroundColor: tema.border }]} />
+
+        <Text style={[styles.label, { color: tema.textSecondary }]}>
+          Sesi Praktikum
+        </Text>
+        <Text style={[styles.sessionInfo, { color: tema.textPrimary }]}>
+          {item.sessionName || '-'}
+        </Text>
+
+        <Text style={[styles.label, { color: tema.textSecondary }]}>
+          Alasan Izin
+        </Text>
+        <View style={[
+          styles.reasonBox,
+          { backgroundColor: tema.surfaceRaised, borderColor: tema.border },
+        ]}>
+          <Text style={[styles.reasonText, { color: tema.textPrimary }]}>
+            {item.reason || 'Alasan tidak tersedia'}
           </Text>
         </View>
 
-        <Text style={[
-          styles.sessionInfo,
-          { color: tema.textPrimary },
-        ]}>
-          Sesi: {item.sessionName || '-'}
+        <Text style={[styles.label, { color: tema.textSecondary }]}>
+          Klasifikasi AI
         </Text>
-
-        <Text style={[
-          styles.sectionLabel,
-          { color: tema.textSecondary },
-        ]}>
-          Alasan izin
-        </Text>
-
-        <Text style={[
-          styles.reasonBox,
-          {
-            color: tema.textPrimary,
-            backgroundColor: tema.surfaceRaised,
-          },
-        ]}>
-          {item.reason || 'Alasan tidak tersedia'}
-        </Text>
-
         <AIBadge
           category={item.aiCategory}
           experimental={item.aiExperimental}
         />
 
         {isPending ? (
-          <View style={[
-            styles.actionRow,
-            { borderTopColor: tema.border },
-          ]}>
+          <View style={[styles.actionRow, { borderTopColor: tema.border }]}>
             {isProcessing ? (
-              <ActivityIndicator size="small" color={tema.accent} />
+              <ActivityIndicator color={tema.accent} />
             ) : (
               <>
                 <TouchableOpacity
-                  style={[styles.actionBtn, styles.rejectBtn]}
+                  style={styles.rejectButton}
                   onPress={() => handleReview(item.id, 'rejected')}
                 >
-                  <Text style={styles.rejectBtnText}>Tolak</Text>
+                  <Text style={styles.rejectText}>Tolak</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[
-                    styles.actionBtn,
-                    { backgroundColor: tema.accent },
-                  ]}
+                  style={[styles.approveButton, { backgroundColor: tema.accent }]}
                   onPress={() => handleReview(item.id, 'approved')}
                 >
-                  <Text style={styles.approveBtnText}>Setujui</Text>
+                  <Text style={styles.approveText}>Setujui</Text>
                 </TouchableOpacity>
               </>
             )}
           </View>
         ) : (
-          <View style={[
-            styles.reviewInfo,
-            { borderTopColor: tema.border },
-          ]}>
-            {item.status === 'approved' ? (
-              <View style={styles.excusedBadge}>
-                <Text style={styles.excusedText}>
-                  Tidak Hadir dengan Izin (Excused Absence) — Bebas denda keterlambatan dan tidak mengubah kehadiran menjadi hadir.
-                </Text>
-              </View>
-            ) : null}
-
-            <Text style={[
-              styles.reviewInfoText,
-              { color: tema.textSecondary },
-            ]}>
+          <View style={[styles.reviewInfo, { borderTopColor: tema.border }]}>
+            {item.status === 'approved' && (
+              <Text style={[styles.excusedText, { color: tema.accentText }]}>
+                Tidak Hadir dengan Izin — Bebas denda keterlambatan.
+              </Text>
+            )}
+            <Text style={[styles.reviewInfoText, { color: tema.textSecondary }]}>
               Diputuskan oleh: {item.reviewedBy || '-'}
             </Text>
-
-            <Text style={[
-              styles.reviewInfoText,
-              { color: tema.textSecondary },
-            ]}>
-              Waktu keputusan: {formatDate(item.reviewedAt)}
+            <Text style={[styles.reviewInfoText, { color: tema.textSecondary }]}>
+              {formatDate(item.reviewedAt)}
             </Text>
           </View>
         )}
@@ -243,62 +218,99 @@ export const LeaveReviewScreen = () => {
     );
   };
 
-  if (loading) {
-    return (
-      <View style={[
-        styles.center,
-        { backgroundColor: tema.canvas },
-      ]}>
-        <ActivityIndicator size="large" color={tema.accent} />
-        <Text style={[
-          styles.loadingText,
-          { color: tema.textSecondary },
-        ]}>
-          Memuat daftar pengajuan izin...
+  const header = (
+    <View style={[
+      styles.navHeader,
+      { backgroundColor: tema.surface, borderBottomColor: tema.border },
+    ]}>
+      <TouchableOpacity
+        style={styles.backBtn}
+        onPress={() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace('/(tabs)');
+          }
+        }}
+      >
+        <Ionicons name="arrow-back" size={22} color={tema.textPrimary} />
+        <Text style={[styles.backText, { color: tema.textPrimary }]}>
+          Kembali
+        </Text>
+      </TouchableOpacity>
+
+      <View style={styles.navTitleWrap}>
+        <Text style={[styles.navTitle, { color: tema.textPrimary }]}>
+          Pemeriksaan Izin
+        </Text>
+        <Text style={[styles.navSubtitle, { color: tema.textSecondary }]}>
+          Periksa dan berikan keputusan izin
         </Text>
       </View>
+    </View>
+  );
+
+  if (loading) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+        <View style={[styles.container, { backgroundColor: tema.canvas }]}>
+          {header}
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={tema.accent} />
+            <Text style={[styles.loadingText, { color: tema.textSecondary }]}>
+              Memuat daftar pengajuan izin...
+            </Text>
+          </View>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={[
-      styles.container,
-      { backgroundColor: tema.canvas },
-    ]}>
-      <Text style={[
-        styles.headerTitle,
-        { color: tema.textPrimary },
-      ]}>
-        Pemeriksaan Izin Praktikan
-      </Text>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+      <View style={[styles.container, { backgroundColor: tema.canvas }]}>
+        {header}
 
-      {errorMessage ? (
-        <Text style={styles.errorText}>{errorMessage}</Text>
-      ) : null}
-
-      <FlatList
-        data={requests}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Text style={[
-              styles.emptyText,
-              { color: tema.textMuted },
-            ]}>
-              Belum ada pengajuan izin yang masuk.
-            </Text>
+        {errorMessage ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="alert-circle-outline" size={18} color="#DC2626" />
+            <Text style={styles.errorText}>{errorMessage}</Text>
           </View>
-        }
-      />
-    </View>
+        ) : null}
+
+        <FlatList
+          data={requests}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Ionicons
+                name="document-text-outline"
+                size={34}
+                color={tema.textMuted}
+              />
+              <Text style={[styles.emptyText, { color: tema.textMuted }]}>
+                Belum ada pengajuan izin yang masuk.
+              </Text>
+            </View>
+          }
+        />
+      </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
   container: {
     flex: 1,
-    padding: 16,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
   },
   center: {
     flex: 1,
@@ -309,124 +321,163 @@ const styles = StyleSheet.create({
     marginTop: 8,
     fontSize: 13,
   },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: 12,
-  },
-  errorText: {
-    color: '#DC2626',
-    marginBottom: 10,
-  },
-  emptyBox: {
-    padding: 40,
+  navHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
   },
-  emptyText: {
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  backText: {
     fontSize: 14,
-    textAlign: 'center',
+    fontWeight: '600',
+  },
+  navTitleWrap: {
+    flex: 1,
+  },
+  navTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  navSubtitle: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  list: {
+    padding: 16,
+    paddingBottom: 40,
+    flexGrow: 1,
   },
   card: {
-    padding: 16,
-    borderRadius: 8,
+    padding: 14,
+    borderRadius: 14,
     marginBottom: 12,
     borderWidth: 1,
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 8,
+    alignItems: 'center',
   },
   studentInfo: {
     flex: 1,
     marginRight: 8,
   },
   studentName: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
   },
   studentNim: {
-    fontSize: 12,
-    marginTop: 3,
-  },
-  statusLabel: {
     fontSize: 11,
+    marginTop: 4,
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  statusText: {
+    fontSize: 10,
     fontWeight: '700',
   },
-  pending: {
-    color: '#D97706',
+  divider: {
+    height: 1,
+    marginVertical: 12,
   },
-  approved: {
-    color: '#059669',
-  },
-  rejected: {
-    color: '#DC2626',
+  label: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 10,
+    marginBottom: 5,
   },
   sessionInfo: {
     fontSize: 13,
     fontWeight: '600',
-    marginTop: 4,
-  },
-  sectionLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 12,
-    marginBottom: 5,
   },
   reasonBox: {
-    fontSize: 14,
+    borderWidth: 1,
+    borderRadius: 10,
     padding: 10,
-    borderRadius: 6,
+  },
+  reasonText: {
+    fontSize: 13,
+    lineHeight: 19,
   },
   actionRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
-    marginTop: 12,
-    paddingTop: 10,
     borderTopWidth: 1,
+    marginTop: 13,
+    paddingTop: 12,
+    gap: 9,
   },
-  actionBtn: {
+  rejectButton: {
+    backgroundColor: 'rgba(220, 38, 38, 0.12)',
     paddingVertical: 9,
     paddingHorizontal: 18,
-    borderRadius: 6,
-    marginLeft: 10,
+    borderRadius: 8,
   },
-  rejectBtn: {
-    backgroundColor: '#FEE2E2',
-  },
-  rejectBtnText: {
+  rejectText: {
     color: '#DC2626',
-    fontWeight: '600',
-    fontSize: 13,
+    fontSize: 12,
+    fontWeight: '700',
   },
-  approveBtnText: {
+  approveButton: {
+    paddingVertical: 9,
+    paddingHorizontal: 18,
+    borderRadius: 8,
+  },
+  approveText: {
     color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 13,
+    fontSize: 12,
+    fontWeight: '700',
   },
   reviewInfo: {
-    marginTop: 12,
-    paddingTop: 10,
     borderTopWidth: 1,
+    marginTop: 13,
+    paddingTop: 10,
   },
   reviewInfoText: {
-    fontSize: 12,
-    marginTop: 3,
-  },
-  excusedBadge: {
-    backgroundColor: '#DCFCE7',
-    borderColor: '#86EFAC',
-    borderWidth: 1,
-    borderRadius: 6,
-    padding: 8,
-    marginBottom: 8,
+    fontSize: 11,
+    marginTop: 4,
   },
   excusedText: {
     fontSize: 11,
-    color: '#15803D',
     fontWeight: '600',
-    lineHeight: 16,
+    marginBottom: 6,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(220, 38, 38, 0.12)',
+    borderColor: '#DC2626',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginHorizontal: 16,
+    marginTop: 12,
+    gap: 8,
+  },
+  errorText: {
+    flex: 1,
+    color: '#DC2626',
+    fontSize: 12,
+  },
+  emptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+  },
+  emptyText: {
+    textAlign: 'center',
+    fontSize: 13,
+    marginTop: 8,
   },
 });
