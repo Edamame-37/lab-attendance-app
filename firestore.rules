@@ -598,10 +598,16 @@ service cloud.firestore {
     }
 
     match /attendances/{attendanceId} {
-      allow read: if isActiveUser() && (
-        resource.data.get('studentId', '') == request.auth.uid ||
+      allow get: if isActiveUser() && (
+        (isPraktikan() && attendanceId.matches('.*_' + request.auth.uid + '$')) ||
         isAsisten() ||
-        isAslab()
+        (exists(/databases/$(database)/documents/attendances/$(attendanceId)) &&
+          resource.data.get('studentId', '') == request.auth.uid)
+      );
+
+      allow list: if isActiveUser() && (
+        isAsisten() ||
+        resource.data.get('studentId', '') == request.auth.uid
       );
 
       allow create: if isPraktikan() && validAttendanceCreate(attendanceId);
