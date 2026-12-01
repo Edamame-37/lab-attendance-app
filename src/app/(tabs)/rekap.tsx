@@ -14,7 +14,7 @@ import { RekapPresensiView } from '@/features/rekap/RekapPresensiView';
 
 export default function RekapScreen(): React.JSX.Element {
   return (
-    <RoleRouteGuard allowedRole="asisten">
+    <RoleRouteGuard allowedRole={['asisten', 'aslab']}>
       <ScreenContainer>
         <RekapPresensiView />
       </ScreenContainer>

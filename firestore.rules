@@ -30,7 +30,7 @@ service cloud.firestore {
     }
 
     function isAsisten() {
-      return hasRole('asisten');
+      return hasRole('asisten') || hasRole('aslab');
     }
 
     function isAslab() {
@@ -252,7 +252,9 @@ service cloud.firestore {
            (after.status == 'open' && after.statusSesi == 'DIBUKA'))) ||
         (before.status == 'open' && before.statusSesi == 'DIBUKA' &&
           ((after.status == 'open' && after.statusSesi == 'DIBUKA') ||
-           (after.status == 'closed' && after.statusSesi == 'SELESAI')))
+           (after.status == 'closed' && after.statusSesi == 'SELESAI'))) ||
+        (before.status == 'closed' && before.statusSesi == 'SELESAI' &&
+          after.status == 'closed' && after.statusSesi == 'SELESAI')
       );
     }
 
@@ -324,7 +326,7 @@ service cloud.firestore {
         attendance.distanceMeters is number &&
         attendance.locationCapturedAt is timestamp &&
         attendance.timestamp == request.time &&
-        attendance.locationCapturedAt <= request.time &&
+        attendance.locationCapturedAt <= request.time + duration.value(1, 'm') &&
         attendance.locationCapturedAt >= request.time - duration.value(5, 'm') &&
         attendance.statusKehadiran == 'HADIR' &&
         attendance.studentName == getUserData().nama &&
@@ -583,7 +585,7 @@ service cloud.firestore {
         labExistsAndActive(request.resource.data.labId);
 
       allow update: if canManageSessionLab(request.resource.data.labId) &&
-        resource.data.asistenId == request.auth.uid &&
+        (resource.data.asistenId == request.auth.uid || isAslab()) &&
         request.resource.data.asistenId == resource.data.asistenId &&
         request.resource.data.createdAt == resource.data.createdAt &&
         request.resource.data.updatedAt == request.time &&
@@ -591,7 +593,7 @@ service cloud.firestore {
         validSessionTransition(resource.data, request.resource.data) &&
         labExistsAndActive(request.resource.data.labId);
 
-      allow delete: if resource.data.asistenId == request.auth.uid &&
+      allow delete: if (resource.data.asistenId == request.auth.uid || isAslab()) &&
         canManageSessionLab(resource.data.labId);
     }
 
