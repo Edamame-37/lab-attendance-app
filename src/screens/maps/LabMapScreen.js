@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -22,11 +22,13 @@ import { calculateDistanceMeters } from '../../services/locationService';
 // Fallback import untuk MapView native jika tersedia
 let MapView = null;
 let Marker = null;
+let PROVIDER_GOOGLE = null;
 if (Platform.OS !== 'web') {
   try {
     const Maps = require('react-native-maps');
     MapView = Maps.default || Maps;
     Marker = Maps.Marker;
+    PROVIDER_GOOGLE = Maps.PROVIDER_GOOGLE;
   } catch (_error) {
     console.log('react-native-maps not available, using custom map view');
   }
@@ -35,10 +37,15 @@ if (Platform.OS !== 'web') {
 export default function LabMapScreen() {
   const router = useRouter();
   const { tema } = useApp();
+  const mapRef = useRef(null);
+  const hasCenteredOnUserRef = useRef(false);
   const [labs, setLabs] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [selectedLabId, setSelectedLabId] = useState(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
+  const [isMapReady, setIsMapReady] = useState(false);
+  const [isMapLoaded, setIsMapLoaded] = useState(false);
+  const [mapLoadTimedOut, setMapLoadTimedOut] = useState(false);
 
   // Hook izin dan kondisi perangkat dengan live location watcher (FT-14)
   const {
@@ -161,6 +168,55 @@ export default function LabMapScreen() {
     };
   }, [coordinates, labs]);
 
+  const focusMap = useCallback((region = defaultRegion) => {
+    mapRef.current?.animateToRegion(region, 500);
+  }, [defaultRegion]);
+
+  const handleRefreshMap = useCallback(async () => {
+    hasCenteredOnUserRef.current = false;
+    await refreshDeviceStatus();
+    focusMap();
+  }, [focusMap, refreshDeviceStatus]);
+
+  const handleSelectLab = useCallback((lab) => {
+    setSelectedLabId(lab.id);
+    if (!Number.isFinite(Number(lab.latitude)) || !Number.isFinite(Number(lab.longitude))) {
+      return;
+    }
+    focusMap({
+      latitude: Number(lab.latitude),
+      longitude: Number(lab.longitude),
+      latitudeDelta: 0.008,
+      longitudeDelta: 0.008,
+    });
+  }, [focusMap]);
+
+  useEffect(() => {
+    if (
+      !isMapReady ||
+      hasCenteredOnUserRef.current ||
+      !coordinates ||
+      !Number.isFinite(coordinates.latitude)
+    ) return;
+    hasCenteredOnUserRef.current = true;
+    focusMap({
+      latitude: coordinates.latitude,
+      longitude: coordinates.longitude,
+      latitudeDelta: 0.015,
+      longitudeDelta: 0.015,
+    });
+  }, [coordinates, focusMap, isMapReady]);
+
+  useEffect(() => {
+    if (!isMapReady || isMapLoaded) return undefined;
+
+    const timeoutId = setTimeout(() => {
+      setMapLoadTimedOut(true);
+    }, 8000);
+
+    return () => clearTimeout(timeoutId);
+  }, [isMapLoaded, isMapReady]);
+
   return (
     <ScreenContainer showHeader={false}>
       {/* Top Header */}
@@ -177,7 +233,7 @@ export default function LabMapScreen() {
             SRS-FT-12 · Monitor sebaran lab & sesi aktif
           </Text>
         </View>
-        <TouchableOpacity onPress={refreshDeviceStatus} style={styles.refreshIconBtn}>
+        <TouchableOpacity onPress={handleRefreshMap} style={styles.refreshIconBtn}>
           <Ionicons name="refresh" size={20} color={tema.accent} />
         </TouchableOpacity>
       </View>
@@ -200,7 +256,26 @@ export default function LabMapScreen() {
       {/* Map Area */}
       {MapView && Platform.OS !== 'web' ? (
         <View style={styles.mapContainer}>
-          <MapView style={styles.map} initialRegion={defaultRegion} showsUserLocation showsMyLocationButton>
+          <MapView
+            ref={mapRef}
+            provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+            style={styles.map}
+            initialRegion={defaultRegion}
+            mapType="standard"
+            loadingEnabled
+            loadingBackgroundColor={tema.surface}
+            loadingIndicatorColor={tema.accent}
+            showsUserLocation
+            showsMyLocationButton
+            onMapReady={() => {
+              setIsMapReady(true);
+              if (Platform.OS === 'ios') setIsMapLoaded(true);
+            }}
+            onMapLoaded={() => {
+              setIsMapLoaded(true);
+              setMapLoadTimedOut(false);
+            }}
+          >
             {coordinates && (
               <Marker
                 coordinate={{ latitude: coordinates.latitude, longitude: coordinates.longitude }}
@@ -216,12 +291,38 @@ export default function LabMapScreen() {
                   coordinate={{ latitude: Number(lab.latitude), longitude: Number(lab.longitude) }}
                   title={lab.name}
                   description={`Radius: ${lab.radiusMeters || 50} m`}
-                  onPress={() => setSelectedLabId(lab.id)}
+                  onPress={() => handleSelectLab(lab)}
                   pinColor="#059669"
                 />
               );
             })}
           </MapView>
+          {!isMapLoaded ? (
+            <View
+              pointerEvents={mapLoadTimedOut ? 'auto' : 'none'}
+              style={[styles.mapLoadingOverlay, { backgroundColor: tema.surface }]}
+            >
+              {mapLoadTimedOut ? (
+                <>
+                  <Ionicons name="map-outline" size={28} color={tema.textMuted} />
+                  <Text style={[styles.mapLoadingTitle, { color: tema.textPrimary }]}>Peta belum dapat dimuat</Text>
+                  <Text style={[styles.mapLoadingText, { color: tema.textSecondary }]}>Periksa koneksi serta konfigurasi Maps SDK for Android.</Text>
+                  <TouchableOpacity
+                    style={[styles.mapRetryButton, { borderColor: tema.accent }]}
+                    onPress={handleRefreshMap}
+                  >
+                    <Ionicons name="refresh" size={17} color={tema.accent} />
+                    <Text style={[styles.mapRetryText, { color: tema.accent }]}>Coba lagi</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <>
+                  <ActivityIndicator color={tema.accent} />
+                  <Text style={[styles.mapLoadingText, { color: tema.textSecondary }]}>Memuat peta...</Text>
+                </>
+              )}
+            </View>
+          ) : null}
         </View>
       ) : (
         /* Visual Interactive Map Representation for Web / Non-native environments */
@@ -261,7 +362,7 @@ export default function LabMapScreen() {
                     borderColor: isSelected ? tema.accent : tema.border,
                   },
                 ]}
-                onPress={() => setSelectedLabId(lab.id)}
+                onPress={() => handleSelectLab(lab)}
               >
                 <View style={styles.markerBadge}>
                   <Ionicons name="location" size={20} color={isSelected ? tema.accent : '#059669'} />
@@ -306,8 +407,13 @@ const styles = StyleSheet.create({
   title: { fontSize: 18, fontWeight: '800' },
   subtitle: { fontSize: 11, marginTop: 2 },
   refreshIconBtn: { padding: 8 },
-  mapContainer: { height: 220, borderRadius: 14, overflow: 'hidden', marginVertical: 10 },
+  mapContainer: { height: 220, borderRadius: 14, overflow: 'hidden', marginVertical: 10, position: 'relative' },
   map: { width: '100%', height: '100%' },
+  mapLoadingOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
+  mapLoadingTitle: { fontSize: 14, fontWeight: '800', textAlign: 'center' },
+  mapLoadingText: { fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  mapRetryButton: { minHeight: 40, borderWidth: 1, borderRadius: 10, paddingHorizontal: 14, marginTop: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  mapRetryText: { fontSize: 12, fontWeight: '800' },
   visualMapCard: { borderWidth: 1, borderRadius: 14, padding: 14, marginVertical: 8, gap: 6 },
   visualMapHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   visualMapTitle: { fontSize: 14, fontWeight: '700' },
