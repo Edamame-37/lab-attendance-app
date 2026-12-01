@@ -1,5 +1,6 @@
 import {
   canAsprakManageLab,
+  canAsprakModifySession,
   isSessionOpenForAttendance,
   validateSessionLabConnection,
 } from '../src/services/firestoreService';
@@ -41,5 +42,18 @@ describe('session and laboratory connection', () => {
     expect(canAsprakManageLab({ ...activeLab, isActive: false, asprakIds: ['uid-asprak-1'] }, 'uid-asprak-1')).toBe(false);
     expect(canAsprakManageLab(null, 'uid-asprak-1')).toBe(false);
     expect(canAsprakManageLab({ ...activeLab, asprakIds: [] }, '')).toBe(false);
+  });
+
+  // Verifikasi hak modifikasi/penutupan sesi bagi pembuat sesi, co-assigned Asprak pada lab sama, dan Aslab
+  test('allows session owner, co-assigned lab Asprak, and Aslab to modify sessions while blocking unassigned Asprak', () => {
+    const sessionOwnedByAsprakA = { id: 's1', labId: 'lab-rpl', asistenId: 'uid-asprak-a' };
+    const sharedLab = { ...activeLab, asprakIds: ['uid-asprak-a', 'uid-asprak-b'] };
+    const unassignedLab = { ...activeLab, asprakIds: [] };
+
+    expect(canAsprakModifySession(sessionOwnedByAsprakA, sharedLab, 'uid-asprak-a')).toBe(true);
+    expect(canAsprakModifySession(sessionOwnedByAsprakA, sharedLab, 'uid-asprak-b')).toBe(true);
+    expect(canAsprakModifySession(sessionOwnedByAsprakA, sharedLab, 'uid-asprak-c')).toBe(false);
+    expect(canAsprakModifySession(sessionOwnedByAsprakA, unassignedLab, 'uid-asprak-b')).toBe(false);
+    expect(canAsprakModifySession(sessionOwnedByAsprakA, unassignedLab, 'uid-aslab', true)).toBe(true);
   });
 });

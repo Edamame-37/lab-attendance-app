@@ -73,6 +73,37 @@ export const canAsprakManageLab = (labData, userId) => {
   return assignedIds.length === 0 || assignedIds.includes(userId);
 };
 
+/**
+ * Memeriksa apakah akun Asprak/Aslab berhak mengubah, membuka, menutup, atau menghapus sesi.
+ * Selaras dengan firestore.rules: pembuat sesi, role aslab, atau Asprak yang ditugaskan pada lab sesi.
+ *
+ * @param {Object|null|undefined} sessionData - Dokumen sesi praktikum
+ * @param {Object|null|undefined} labData - Dokumen laboratorium terkait sesi
+ * @param {string|null|undefined} userId - UID pengguna yang sedang login
+ * @param {boolean} [isAslabRole=false] - true jika pengguna memiliki role aslab
+ * @returns {boolean} true jika pengguna berhak memodifikasi sesi
+ */
+export const canAsprakModifySession = (
+  sessionData,
+  labData,
+  userId,
+  isAslabRole = false
+) => {
+  if (!sessionData || !userId) {
+    return false;
+  }
+  if (!canAsprakManageLab(labData, userId)) {
+    return false;
+  }
+  if (isAslabRole || sessionData.asistenId === userId) {
+    return true;
+  }
+  const assignedIds = Array.isArray(labData?.asprakIds)
+    ? labData.asprakIds.filter((id) => typeof id === 'string' && id.trim())
+    : [];
+  return assignedIds.includes(userId);
+};
+
 export const validateSessionLabConnection = (sessionData, labData) => {
   if (!sessionData?.labId) {
     throw new Error('Pilih laboratorium sebelum membuka sesi');
@@ -277,7 +308,10 @@ export const deleteSession = async (sessionId) => {
     return { success: true, message: 'Sesi praktikum berhasil dihapus' };
   } catch (error) {
     console.error('Error deleteSession:', error);
-    return { success: false, message: error.message };
+    const friendlyMessage = error?.code === 'permission-denied'
+      ? 'Akses ditolak. Hanya pembuat sesi, Asprak yang ditugaskan pada lab ini, atau Aslab yang dapat menghapus sesi.'
+      : error.message || 'Gagal menghapus sesi praktikum.';
+    return { success: false, message: friendlyMessage };
   }
 };
 
@@ -293,6 +327,11 @@ export const openSession = async (sessionId, catatan = '') => {
     }
 
     const sessionData = sessionSnapshot.data();
+    // Validasi transisi: sesi berstatus SELESAI sudah terkunci sesuai validSessionTransition di Rules
+    if (sessionData.statusSesi === 'SELESAI') {
+      throw new Error('Sesi praktikum sudah berstatus SELESAI dan tidak dapat dibuka kembali.');
+    }
+
     const selectedLab = await getLabById(sessionData.labId);
     validateSessionLabConnection(sessionData, selectedLab);
 
@@ -309,7 +348,10 @@ export const openSession = async (sessionId, catatan = '') => {
     return { success: true, message: 'Sesi praktikum berhasil dibuka' };
   } catch (error) {
     console.error('Error openSession:', error);
-    return { success: false, message: error.message };
+    const friendlyMessage = error?.code === 'permission-denied'
+      ? 'Akses ditolak. Pastikan Anda adalah pembuat sesi, Asprak yang ditugaskan pada lab ini, atau Aslab, dan sesi belum berstatus SELESAI.'
+      : error.message || 'Gagal membuka sesi praktikum.';
+    return { success: false, message: friendlyMessage };
   }
 };
 
@@ -319,6 +361,17 @@ export const openSession = async (sessionId, catatan = '') => {
 export const closeSession = async (sessionId) => {
   try {
     const docRef = doc(db, COLLECTIONS.SESSIONS, sessionId);
+    const sessionSnapshot = await getDoc(docRef);
+    if (!sessionSnapshot.exists()) {
+      throw new Error('Sesi praktikum tidak ditemukan');
+    }
+
+    const sessionData = sessionSnapshot.data();
+    // Validasi transisi: hanya sesi berstatus DIBUKA yang dapat ditutup menjadi SELESAI
+    if (!isSessionOpenForAttendance(sessionData)) {
+      throw new Error('Sesi praktikum sudah ditutup atau belum dibuka.');
+    }
+
     await updateDoc(docRef, {
       status: 'closed',
       statusSesi: 'SELESAI',
@@ -328,7 +381,10 @@ export const closeSession = async (sessionId) => {
     return { success: true, message: 'Sesi praktikum berhasil ditutup' };
   } catch (error) {
     console.error('Error closeSession:', error);
-    return { success: false, message: error.message };
+    const friendlyMessage = error?.code === 'permission-denied'
+      ? 'Akses ditolak. Pastikan Anda adalah pembuat sesi, Asprak yang ditugaskan pada lab ini, atau Aslab.'
+      : error.message || 'Gagal menutup sesi praktikum.';
+    return { success: false, message: friendlyMessage };
   }
 };
 

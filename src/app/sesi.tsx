@@ -34,6 +34,7 @@ import { subscribeToLabs } from '@/services/labService';
 import {
   canAsprakManageLab,
   filterSessionsForAsprak,
+  isSessionOpenForAttendance,
 } from '@/services/firestoreService';
 
 export default function SesiScreen(): React.JSX.Element {
@@ -471,7 +472,10 @@ export default function SesiScreen(): React.JSX.Element {
                 </View>
               ) : (
                 displayedSessions.map((sesi) => {
-                  const isOpen = sesi.status === 'open' || sesi.statusSesi === 'DIBUKA';
+                  // Gunakan isSessionOpenForAttendance dan bedakan status SELESAI vs DITUTUP agar selaras dengan Rules
+                  const isOpen = isSessionOpenForAttendance(sesi);
+                  const isFinished = sesi.statusSesi === 'SELESAI';
+                  const statusLabel = isOpen ? 'DIBUKA' : isFinished ? 'SELESAI' : 'DITUTUP';
                   const isSelected = activeSelectedSession?.id === sesi.id;
 
                   return (
@@ -521,7 +525,7 @@ export default function SesiScreen(): React.JSX.Element {
                               { color: isOpen ? tema.statusHadir || '#16A34A' : tema.textMuted },
                             ]}
                           >
-                            {isOpen ? 'DIBUKA' : 'DITUTUP'}
+                            {statusLabel}
                           </Text>
                         </View>
                       </View>
@@ -563,6 +567,16 @@ export default function SesiScreen(): React.JSX.Element {
                               Tutup Sesi
                             </Text>
                           </TouchableOpacity>
+                        ) : isFinished ? (
+                          // Sesi berstatus SELESAI terkunci dan tidak dapat dibuka ulang sesuai validSessionTransition
+                          <View
+                            style={[styles.btnActionControl, { backgroundColor: tema.surfaceRaised, opacity: 0.7 }]}
+                          >
+                            <Ionicons name="checkmark-done-outline" size={14} color={tema.textMuted} />
+                            <Text style={[styles.btnActionControlText, { color: tema.textMuted }]}>
+                              Sesi Selesai
+                            </Text>
+                          </View>
                         ) : (
                           <TouchableOpacity
                             style={[styles.btnActionControl, { backgroundColor: tema.statusHadirBg || '#DCFCE7' }]}

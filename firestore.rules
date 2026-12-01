@@ -174,6 +174,16 @@ service cloud.firestore {
           request.auth.uid in get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []));
     }
 
+    // Memeriksa apakah pengguna merupakan Asprak yang secara eksplisit ditugaskan pada laboratorium.
+    // Digunakan agar sesama Asprak pada laboratorium yang sama dapat membuka, menutup, dan mengelola sesi lab.
+    function isAssignedAsprakOfLab(labId) {
+      return isAsisten() &&
+        labId is string &&
+        exists(/databases/$(database)/documents/labs/$(labId)) &&
+        get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []) is list &&
+        request.auth.uid in get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []);
+    }
+
     function validSessionData(data) {
       return data.keys().hasAll([
           'kodeMataKuliah',
@@ -584,8 +594,11 @@ service cloud.firestore {
         request.resource.data.updatedAt == request.time &&
         labExistsAndActive(request.resource.data.labId);
 
+      // Mengizinkan pembuat sesi, Aslab, atau Asprak yang ditugaskan pada lab sesi untuk mengelola/menutup sesi
       allow update: if canManageSessionLab(request.resource.data.labId) &&
-        (resource.data.asistenId == request.auth.uid || isAslab()) &&
+        (resource.data.asistenId == request.auth.uid ||
+          isAslab() ||
+          isAssignedAsprakOfLab(resource.data.labId)) &&
         request.resource.data.asistenId == resource.data.asistenId &&
         request.resource.data.createdAt == resource.data.createdAt &&
         request.resource.data.updatedAt == request.time &&
@@ -593,7 +606,9 @@ service cloud.firestore {
         validSessionTransition(resource.data, request.resource.data) &&
         labExistsAndActive(request.resource.data.labId);
 
-      allow delete: if (resource.data.asistenId == request.auth.uid || isAslab()) &&
+      allow delete: if (resource.data.asistenId == request.auth.uid ||
+          isAslab() ||
+          isAssignedAsprakOfLab(resource.data.labId)) &&
         canManageSessionLab(resource.data.labId);
     }
 
