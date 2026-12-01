@@ -644,7 +644,17 @@ service cloud.firestore {
     }
 
     match /fines/{fineId} {
-      allow read: if isActiveUser() && (
+      // Memisahkan allow get dan allow list agar pengecekan idempotensi getDoc
+      // pada dokumen denda deterministik (${sessionId}_${uid}) yang belum ada
+      // tetap diizinkan bagi praktikan pemiliknya tanpa error resource == null.
+      allow get: if isActiveUser() && (
+        (isPraktikan() && fineId.matches('.*_' + request.auth.uid + '$')) ||
+        isAslab() ||
+        isAsisten() ||
+        (resource != null && resource.data.studentId == request.auth.uid)
+      );
+
+      allow list: if isActiveUser() && (
         resource.data.studentId == request.auth.uid ||
         isAslab() ||
         isAsisten()

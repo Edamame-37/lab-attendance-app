@@ -43,6 +43,17 @@ export const COLLECTIONS = {
   LABS: 'labs',
 };
 
+/**
+ * Memastikan sesi praktikum benar-benar berstatus terbuka untuk presensi.
+ * Mensyaratkan status === 'open' dan statusSesi === 'DIBUKA' agar konsisten
+ * dengan validAttendanceCreate pada Firestore Security Rules.
+ *
+ * @param {Object|null|undefined} sessionData - Dokumen sesi praktikum
+ * @returns {boolean} true jika sesi valid dan terbuka untuk presensi
+ */
+export const isSessionOpenForAttendance = (sessionData) =>
+  Boolean(sessionData && sessionData.status === 'open' && sessionData.statusSesi === 'DIBUKA');
+
 export const validateSessionLabConnection = (sessionData, labData) => {
   if (!sessionData?.labId) {
     throw new Error('Pilih laboratorium sebelum membuka sesi');
@@ -355,12 +366,17 @@ export const submitAttendance = async ({
       throw new Error('Sesi praktikum tidak ditemukan di sistem');
     }
     const sessionData = sessionSnap.data();
-    const isSesiOpen = sessionData.status === 'open' || sessionData.statusSesi === 'DIBUKA';
+    // Validasi ketat status === 'open' && statusSesi === 'DIBUKA' agar selaras dengan Firestore Rules
+    const isSesiOpen = isSessionOpenForAttendance(sessionData);
 
     if (!isSesiOpen) {
+      const isInconsistentStatus =
+        sessionData.status === 'open' || sessionData.statusSesi === 'DIBUKA';
       return {
         success: false,
-        message: 'Presensi ditolak: Sesi praktikum saat ini belum dibuka atau sudah ditutup oleh asisten.',
+        message: isInconsistentStatus
+          ? 'Presensi ditolak: Status sesi tidak sinkron di server (status dan statusSesi harus sama-sama terbuka). Hubungi asisten untuk membuka ulang sesi.'
+          : 'Presensi ditolak: Sesi praktikum saat ini belum dibuka atau sudah ditutup oleh asisten.',
       };
     }
 

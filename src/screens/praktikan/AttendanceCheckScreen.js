@@ -8,6 +8,7 @@ import { BadgeStatus } from '../../components/common/BadgeStatus';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import {
+  isSessionOpenForAttendance,
   subscribeToSessions,
   subscribeToUserAttendance,
   submitAttendance,
@@ -65,13 +66,13 @@ export default function AttendanceCheckScreen() {
     attendanceState.attendanceKey === attendanceKey && attendanceState.attended;
   const recordedAttendanceTime =
     attendanceState.attendanceKey === attendanceKey ? attendanceState.recordedTime : '';
-  const selectedSessionStatus =
-    selectedSession?.status === 'open' || selectedSession?.statusSesi === 'DIBUKA'
-      ? 'DIBUKA'
-      : selectedSession?.statusSesi === 'SELESAI'
-        ? 'SELESAI'
-        : 'DITUTUP';
-  const isSessionOpen = selectedSessionStatus === 'DIBUKA';
+  // Selaraskan status sesi terbuka dengan Firestore Rules (status === 'open' && statusSesi === 'DIBUKA')
+  const isSessionOpen = isSessionOpenForAttendance(selectedSession);
+  const selectedSessionStatus = isSessionOpen
+    ? 'DIBUKA'
+    : selectedSession?.statusSesi === 'SELESAI'
+      ? 'SELESAI'
+      : 'DITUTUP';
   const effectiveRadius = Number(lab?.radiusMeters) || 0;
   const isInsideRadius =
     Number.isFinite(distanceMeters) &&
@@ -88,8 +89,9 @@ export default function AttendanceCheckScreen() {
         const requestedExists = availableSessions.some(
           (session) => session.id === requestedSessionId
         );
+        // Prioritaskan sesi yang valid terbuka (status === 'open' && statusSesi === 'DIBUKA')
         const firstOpenSession = availableSessions.find(
-          (session) => session.status === 'open' || session.statusSesi === 'DIBUKA'
+          (session) => isSessionOpenForAttendance(session)
         );
         setSelectedSessionId((currentId) => {
           if (requestedExists) return requestedSessionId;
