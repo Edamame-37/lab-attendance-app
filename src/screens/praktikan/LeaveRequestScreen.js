@@ -8,6 +8,7 @@ import {
   Alert,
   StyleSheet,
   ScrollView,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,8 +17,17 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { subscribeToSessions } from '../../services/firestoreService';
-import { submitLeaveRequest } from '../../services/permissionService';
+import {
+  submitLeaveRequest,
+  subscribeStudentLeaveRequests,
+} from '../../services/permissionService';
 import { analyzeSentiment } from '../../services/aiService';
+
+const formatLeaveStatusLabel = (status) => {
+  if (status === 'approved') return 'Disetujui';
+  if (status === 'rejected') return 'Ditolak';
+  return 'Menunggu verifikasi Asisten';
+};
 
 export const LeaveRequestScreen = ({ navigation, route }) => {
   const { user, userProfile } = useAuth();
@@ -28,12 +38,30 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
   const userClass = userProfile?.kelas || '';
 
   const [sessions, setSessions] = useState([]);
+  const [studentLeaves, setStudentLeaves] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(
     requestedSessionId
   );
   const [reason, setReason] = useState('');
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  // Memantau pengajuan izin milik praktikan secara real-time untuk menandai sesi yang sudah pernah diajukan
+  useEffect(() => {
+    if (!user?.uid) {
+      return undefined;
+    }
+
+    const unsubscribe = subscribeStudentLeaveRequests(
+      user.uid,
+      (items) => setStudentLeaves(items),
+      () => {}
+    );
+
+    return () => unsubscribe();
+  }, [user?.uid]);
+
+  const activeStudentLeaves = user?.uid ? studentLeaves : [];
 
   useEffect(() => {
     const unsubscribe = subscribeToSessions(
@@ -88,6 +116,17 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
   const selectedSession = sessions.find(
     (item) => item.id === selectedSessionId
   );
+  const existingLeaveForSelected = selectedSession
+    ? activeStudentLeaves.find((leave) => leave.sessionId === selectedSession.id) || null
+    : null;
+
+  const openLeaveStatus = () => {
+    if (navigation?.navigate) {
+      navigation.navigate('LeaveStatus');
+    } else {
+      router.push('/status-izin');
+    }
+  };
 
   const handleSubmit = async () => {
     const trimmedReason = reason.trim();
@@ -109,6 +148,18 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
       Alert.alert(
         'Sesi Belum Dipilih',
         'Pilih sesi praktikum yang sesuai dengan kelasmu.'
+      );
+      return;
+    }
+
+    if (existingLeaveForSelected) {
+      Alert.alert(
+        'Sudah Mengajukan Izin',
+        `Kamu sudah pernah mengajukan izin untuk sesi ini (Status: ${formatLeaveStatusLabel(existingLeaveForSelected.status)}).`,
+        [
+          { text: 'Tutup', style: 'cancel' },
+          { text: 'Lihat Status', onPress: openLeaveStatus },
+        ]
       );
       return;
     }
@@ -147,7 +198,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
         };
       }
 
-      await submitLeaveRequest({
+      const result = await submitLeaveRequest({
         studentId: user.uid,
         studentName: userProfile.nama,
         studentNim: userProfile.nomorInduk,
@@ -164,13 +215,26 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
         aiScoreType: aiResult.scoreType || null,
       });
 
+      // Tangani kondisi sudah mengajukan izin sebagai informasi ramah tanpa memicu console.error
+      if (result?.alreadySubmitted) {
+        Alert.alert(
+          'Sudah Mengajukan Izin',
+          `${result.message} Status saat ini: ${formatLeaveStatusLabel(result.existingStatus)}.`,
+          [
+            { text: 'Tutup', style: 'cancel' },
+            { text: 'Lihat Status', onPress: openLeaveStatus },
+          ]
+        );
+        return;
+      }
+
       Alert.alert(
         'Pengajuan Terkirim',
         'Pengajuan izin berhasil disimpan. Status saat ini: Menunggu verifikasi Asisten.',
         [
           {
             text: 'Lihat Status',
-            onPress: () => navigation.navigate('LeaveStatus'),
+            onPress: openLeaveStatus,
           },
         ]
       );
@@ -228,11 +292,13 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           </View>
         </View>
 
-        <ScrollView
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
+        <KeyboardAvoidingView style={styles.keyboardContainer} behavior="padding">
+          <ScrollView
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+          >
         <View
           style={[
             styles.card,
@@ -275,6 +341,9 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
                 'Sesi Praktikum';
 
               const isSelected = selectedSessionId === item.id;
+              const existingLeave = activeStudentLeaves.find(
+                (leave) => leave.sessionId === item.id
+              );
 
               return (
                 <TouchableOpacity
@@ -315,6 +384,9 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
                       ]}
                     >
                       {item.kelas || 'Kelas tidak tersedia'}
+                      {existingLeave
+                        ? ` · Sudah mengajukan izin (${formatLeaveStatusLabel(existingLeave.status)})`
+                        : ''}
                     </Text>
                   </View>
 
@@ -402,6 +474,35 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           </Text>
         </View>
 
+        {/* Informasi ramah jika praktikan sudah mengajukan izin pada sesi terpilih */}
+        {existingLeaveForSelected ? (
+          <View
+            style={[
+              styles.alreadySubmittedBox,
+              {
+                backgroundColor: tema.accentSurface,
+                borderColor: tema.accent,
+              },
+            ]}
+          >
+            <Ionicons name="checkmark-circle-outline" size={20} color={tema.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.alreadySubmittedTitle, { color: tema.accentText }]}>
+                Kamu sudah mengajukan izin untuk sesi ini
+              </Text>
+              <Text style={[styles.alreadySubmittedDesc, { color: tema.textSecondary }]}>
+                Status saat ini: {formatLeaveStatusLabel(existingLeaveForSelected.status)}.
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[styles.viewStatusBtn, { backgroundColor: tema.accent }]}
+              onPress={openLeaveStatus}
+            >
+              <Text style={styles.viewStatusBtnText}>Lihat Status</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         <TouchableOpacity
           style={[
             styles.submitBtn,
@@ -409,7 +510,8 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             (submitting ||
               loadingSessions ||
               sessions.length === 0 ||
-              !selectedSession) &&
+              !selectedSession ||
+              Boolean(existingLeaveForSelected)) &&
               styles.submitBtnDisabled,
           ]}
           onPress={handleSubmit}
@@ -417,7 +519,8 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             submitting ||
             loadingSessions ||
             sessions.length === 0 ||
-            !selectedSession
+            !selectedSession ||
+            Boolean(existingLeaveForSelected)
           }
           activeOpacity={0.8}
         >
@@ -430,14 +533,19 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             </View>
           ) : (
             <>
-              <Ionicons name="send-outline" size={17} color="#FFFFFF" />
+              <Ionicons
+                name={existingLeaveForSelected ? 'checkmark-done-outline' : 'send-outline'}
+                size={17}
+                color="#FFFFFF"
+              />
               <Text style={styles.submitBtnText}>
-                Kirim Pengajuan Izin
+                {existingLeaveForSelected ? 'Sudah Mengajukan Izin' : 'Kirim Pengajuan Izin'}
               </Text>
             </>
           )}
         </TouchableOpacity>
-        </ScrollView>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </View>
     </SafeAreaView>
   );
@@ -452,6 +560,9 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     width: '100%',
     alignSelf: 'center',
+  },
+  keyboardContainer: {
+    flex: 1,
   },
   navHeader: {
     paddingHorizontal: 16,
@@ -559,6 +670,33 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 11,
     lineHeight: 17,
+  },
+  alreadySubmittedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 12,
+    gap: 8,
+  },
+  alreadySubmittedTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  alreadySubmittedDesc: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  viewStatusBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  viewStatusBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
   submitBtn: {
     minHeight: 46,

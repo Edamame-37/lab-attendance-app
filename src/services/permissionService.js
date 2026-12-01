@@ -93,17 +93,32 @@ export const submitLeaveRequest = async (payload) => {
   };
 
   try {
-    await runTransaction(db, async (transaction) => {
+    // Gunakan return value transaksi agar kondisi "sudah mengajukan izin" ditangani
+    // secara informatif tanpa throw exception maupun console.error (LogBox merah).
+    const txResult = await runTransaction(db, async (transaction) => {
       const existingRequest = await transaction.get(requestRef);
 
       if (existingRequest.exists()) {
-        throw new Error(
-          'Kamu sudah pernah mengajukan izin untuk sesi ini.'
-        );
+        const existingData = existingRequest.data() || {};
+        return {
+          alreadySubmitted: true,
+          existingStatus: existingData.status || 'pending',
+        };
       }
 
       transaction.set(requestRef, requestData);
+      return { alreadySubmitted: false };
     });
+
+    if (txResult?.alreadySubmitted) {
+      return {
+        success: false,
+        alreadySubmitted: true,
+        id: requestId,
+        existingStatus: txResult.existingStatus,
+        message: 'Kamu sudah pernah mengajukan izin untuk sesi ini.',
+      };
+    }
 
     // Picu remote push pengajuan izin baru ke Asprak pengelola lab sesi terkait
     void dispatchRemotePushNotification({
@@ -114,6 +129,7 @@ export const submitLeaveRequest = async (payload) => {
 
     return {
       success: true,
+      alreadySubmitted: false,
       id: requestId,
     };
   } catch (error) {
