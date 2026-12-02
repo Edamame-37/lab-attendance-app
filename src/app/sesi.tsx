@@ -33,7 +33,7 @@ import { AttendanceRecapCard } from '@/components/asisten/AttendanceRecapCard';
 import { subscribeToLabs } from '@/services/labService';
 import {
   canAsprakManageLab,
-  filterSessionsForAsprak,
+  filterSessionsForUser,
   isSessionOpenForAttendance,
   syncExpiredSessions,
 } from '@/services/firestoreService';
@@ -45,7 +45,7 @@ import {
 export default function SesiScreen(): React.JSX.Element {
   const router = useRouter();
   const { tema } = useApp();
-  const { userProfile } = useAuth();
+  const { role, userProfile } = useAuth();
 
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
 
@@ -142,7 +142,13 @@ export default function SesiScreen(): React.JSX.Element {
   const manageableLabs = activeLabs.filter((lab: any) =>
     canAsprakManageLab(lab, userProfile?.uid)
   );
-  const displayedSessions: any[] = filterSessionsForAsprak(sessions, activeLabs, userProfile?.uid || '');
+  // Hanya tampilkan jadwal yang sudah terbagi untuk akun aktif (Asprak: 7 sesi miliknya, Aslab: sesi terbagi)
+  const displayedSessions: any[] = filterSessionsForUser(sessions, {
+    role: role || 'asisten',
+    uid: userProfile?.uid || '',
+    userClass: userProfile?.kelas || '',
+    labs: activeLabs,
+  });
 
   // Cari sesi aktif saat ini
   const activeSelectedSession: any =
@@ -390,7 +396,7 @@ export default function SesiScreen(): React.JSX.Element {
             {/* Action Bar Asisten */}
             <View style={styles.asistenActionBar}>
               <Text style={[styles.sectionHeading, { color: tema.textPrimary }]}>
-                Daftar Sesi Laboratorium ({sessions.length})
+                Daftar Sesi Laboratorium ({displayedSessions.length})
               </Text>
 
               <TouchableOpacity
