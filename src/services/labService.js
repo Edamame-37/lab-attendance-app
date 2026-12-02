@@ -107,28 +107,67 @@ const getMemberIds = (members) => [
   ...new Set(members.map((member) => cleanText(member.uid)).filter(Boolean)),
 ];
 
-const mapLabData = (id, data) => ({
-  id,
-  ...data,
-  courseCode: cleanText(data.courseCode),
-  courseName: cleanText(data.courseName),
-  address: cleanText(data.address),
-  latitude: data.location?.latitude ?? null,
-  longitude: data.location?.longitude ?? null,
-  radiusMeters: Number.isFinite(Number(data.radiusMeters)) ? Number(data.radiusMeters) : 50,
-  gracePeriodMinutes: Number.isFinite(Number(data.gracePeriodMinutes))
-    ? Number(data.gracePeriodMinutes)
-    : 15,
-  lateFineAmount: Number.isFinite(Number(data.lateFineAmount))
-    ? Number(data.lateFineAmount)
-    : 10_000,
-  aslabId: cleanText(data.aslabId),
-  asprakIds: Array.isArray(data.asprakIds) ? data.asprakIds.filter((idValue) => typeof idValue === 'string' && idValue.trim()) : [],
-  asprakMembers: Array.isArray(data.asprakMembers) ? data.asprakMembers : [],
-  studentIds: Array.isArray(data.studentIds) ? data.studentIds.filter((idValue) => typeof idValue === 'string' && idValue.trim()) : [],
-  studentMembers: Array.isArray(data.studentMembers) ? data.studentMembers : [],
-  isActive: data.isActive !== false,
-});
+const DEFAULT_WEEKLY_DAYS = ['Senin', 'Rabu', 'Selasa', 'Kamis', 'Jumat', 'Sabtu'];
+
+/**
+ * Menormalisasi daftar slot jadwal mingguan agar jumlah elemennya selalu selaras
+ * dengan `pertemuanPerMinggu` yang dikonfigurasi pada laboratorium/praktikum.
+ *
+ * @param {Array<Object>} rawSchedule
+ * @param {number} pertemuanPerMinggu
+ * @returns {Array<{ pertemuanSlot: number, hari: string, jamMulai: string, jamSelesai: string }>}
+ */
+export const normalizeWeeklySchedule = (rawSchedule, pertemuanPerMinggu = 2) => {
+  const safeCount = Math.max(1, Math.min(7, Math.round(Number(pertemuanPerMinggu) || 2)));
+  const incoming = Array.isArray(rawSchedule) ? rawSchedule : [];
+
+  return Array.from({ length: safeCount }, (_, index) => {
+    const slot = incoming[index] || {};
+    return {
+      pertemuanSlot: index + 1,
+      hari: cleanText(slot.hari) || DEFAULT_WEEKLY_DAYS[index % DEFAULT_WEEKLY_DAYS.length],
+      jamMulai: cleanText(slot.jamMulai) || (index % 2 === 0 ? '08:00' : '13:00'),
+      jamSelesai: cleanText(slot.jamSelesai) || (index % 2 === 0 ? '10:00' : '15:00'),
+    };
+  });
+};
+
+const mapLabData = (id, data) => {
+  const pertemuanPerMinggu =
+    Number.isFinite(Number(data.pertemuanPerMinggu)) && Number(data.pertemuanPerMinggu) >= 1
+      ? Math.round(Number(data.pertemuanPerMinggu))
+      : 2;
+  const totalPertemuan =
+    Number.isFinite(Number(data.totalPertemuan)) && Number(data.totalPertemuan) >= pertemuanPerMinggu
+      ? Math.round(Number(data.totalPertemuan))
+      : Math.max(12, pertemuanPerMinggu);
+
+  return {
+    id,
+    ...data,
+    courseCode: cleanText(data.courseCode),
+    courseName: cleanText(data.courseName),
+    address: cleanText(data.address),
+    latitude: data.location?.latitude ?? null,
+    longitude: data.location?.longitude ?? null,
+    radiusMeters: Number.isFinite(Number(data.radiusMeters)) ? Number(data.radiusMeters) : 50,
+    gracePeriodMinutes: Number.isFinite(Number(data.gracePeriodMinutes))
+      ? Number(data.gracePeriodMinutes)
+      : 15,
+    lateFineAmount: Number.isFinite(Number(data.lateFineAmount))
+      ? Number(data.lateFineAmount)
+      : 10_000,
+    pertemuanPerMinggu,
+    totalPertemuan,
+    jadwalMingguan: normalizeWeeklySchedule(data.jadwalMingguan, pertemuanPerMinggu),
+    aslabId: cleanText(data.aslabId),
+    asprakIds: Array.isArray(data.asprakIds) ? data.asprakIds.filter((idValue) => typeof idValue === 'string' && idValue.trim()) : [],
+    asprakMembers: Array.isArray(data.asprakMembers) ? data.asprakMembers : [],
+    studentIds: Array.isArray(data.studentIds) ? data.studentIds.filter((idValue) => typeof idValue === 'string' && idValue.trim()) : [],
+    studentMembers: Array.isArray(data.studentMembers) ? data.studentMembers : [],
+    isActive: data.isActive !== false,
+  };
+};
 
 const mapLabDocument = (documentSnapshot) => mapLabData(
   documentSnapshot.id,
@@ -158,6 +197,24 @@ export const validateLabInput = (labInput) => {
     fallback: 10_000,
     minimum: 0,
   });
+  const pertemuanPerMinggu = Math.round(
+    parseNumericField(labInput?.pertemuanPerMinggu, {
+      fieldLabel: 'Pertemuan per minggu',
+      fallback: 2,
+      minimum: 1,
+    })
+  );
+  if (pertemuanPerMinggu > 7) {
+    throw new Error('Pertemuan per minggu maksimal 7 kali.');
+  }
+  const totalPertemuan = Math.round(
+    parseNumericField(labInput?.totalPertemuan, {
+      fieldLabel: 'Total pertemuan',
+      fallback: Math.max(12, pertemuanPerMinggu),
+      minimum: pertemuanPerMinggu,
+    })
+  );
+  const jadwalMingguan = normalizeWeeklySchedule(labInput?.jadwalMingguan, pertemuanPerMinggu);
 
   if (!name || !code) {
     throw new Error('Nama dan kode laboratorium wajib diisi.');
@@ -173,6 +230,9 @@ export const validateLabInput = (labInput) => {
     radiusMeters,
     gracePeriodMinutes,
     lateFineAmount,
+    pertemuanPerMinggu,
+    totalPertemuan,
+    jadwalMingguan,
   };
 };
 

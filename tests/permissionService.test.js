@@ -1,4 +1,24 @@
-import { sortLeaveRequestsByCreatedAt } from '../src/services/permissionService';
+import { runTransaction } from 'firebase/firestore';
+import {
+  sortLeaveRequestsByCreatedAt,
+  submitLeaveRequest,
+} from '../src/services/permissionService';
+
+jest.mock('firebase/firestore', () => ({
+  collection: jest.fn(),
+  doc: jest.fn(() => ({ id: 'sesi-1_uid-1' })),
+  query: jest.fn(),
+  where: jest.fn(),
+  orderBy: jest.fn(),
+  onSnapshot: jest.fn(),
+  serverTimestamp: jest.fn(() => 'MOCK_TS'),
+  runTransaction: jest.fn(),
+}));
+
+jest.mock('../src/config/firebase', () => ({
+  db: {},
+  auth: { currentUser: null },
+}));
 
 describe('permissionService leave request sorting', () => {
   test('mengurutkan pengajuan terbaru lebih dahulu', () => {
@@ -36,5 +56,40 @@ describe('permissionService leave request sorting', () => {
     sortLeaveRequestsByCreatedAt(requests);
 
     expect(requests.map((item) => item.id)).toEqual(['older', 'newer']);
+  });
+});
+
+describe('permissionService duplicate leave request handling', () => {
+  test('mengembalikan status alreadySubmitted tanpa throw dan tanpa console.error jika izin sudah ada', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    runTransaction.mockImplementation(async (_db, callback) => callback({
+      get: jest.fn().mockResolvedValue({
+        exists: () => true,
+        data: () => ({ status: 'pending' }),
+      }),
+      set: jest.fn(),
+    }));
+
+    try {
+      const result = await submitLeaveRequest({
+        studentId: 'uid-1',
+        studentName: 'Test Praktikan',
+        studentNim: '9999999999',
+        sessionId: 'sesi-1',
+        sessionName: 'Praktikum Testing',
+        reason: 'Sedang sakit dan perlu istirahat di rumah.',
+      });
+
+      expect(result).toEqual({
+        success: false,
+        alreadySubmitted: true,
+        id: 'sesi-1_uid-1',
+        existingStatus: 'pending',
+        message: 'Kamu sudah pernah mengajukan izin untuk sesi ini.',
+      });
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

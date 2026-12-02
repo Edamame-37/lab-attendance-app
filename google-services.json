@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "568796656687",
+    "project_id": "ppk-mobile-praktikum",
+    "storage_bucket": "ppk-mobile-praktikum.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:568796656687:android:46295e7f312566b7fb82da",
+        "android_client_info": {
+          "package_name": "com.edamame.labattendance"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "568796656687-voq7ao7ngbrfun3u8medbm6feaj56ija.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCtW2M3W_ZIZVje6Z8Qo9N_PTBkKDMDH8E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "568796656687-voq7ao7ngbrfun3u8medbm6feaj56ija.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

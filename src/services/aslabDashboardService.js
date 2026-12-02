@@ -7,7 +7,11 @@
  * @srs SRS-FT-19
  */
 
-import { summarizeFineFinances, toTimestampMillis } from './fineService.js';
+import {
+  resolveEffectiveSessionStatus,
+  summarizeFineFinances,
+  toTimestampMillis,
+} from './fineService.js';
 
 /**
  * Filter murni koleksi item berdasarkan periode ('hari' | 'minggu' | 'bulan').
@@ -132,17 +136,18 @@ export const buildAslabDashboardMetrics = ({
   const totalStudents = uniqueStudentIdentifiers.size;
 
   // 2. Status Kegiatan Praktikum pada Setiap Laboratorium (BERLANGSUNG, TERJADWAL, IDLE)
+  // Menggunakan status efektif sesi agar sesi yang sudah lewat jadwal selesai otomatis dianggap SELESAI
   const labStatuses = safeLabs.map((lab) => {
     const labSessions = safeSessions.filter((s) => s.labId === lab.id);
 
-    // Cari sesi yang sedang berlangsung (open / DIBUKA)
+    // Cari sesi yang sedang berlangsung (DIBUKA dan belum melewati jadwal selesai)
     const ongoingSession = labSessions.find(
-      (s) => s.status === 'open' || s.statusSesi === 'DIBUKA'
+      (s) => resolveEffectiveSessionStatus(s, referenceDate) === 'DIBUKA'
     );
 
-    // Cari sesi mendatang (closed / DITUTUP)
+    // Cari sesi mendatang (DITUTUP dan belum melewati jadwal selesai)
     const upcomingSession = labSessions.find(
-      (s) => s.status === 'closed' && s.statusSesi === 'DITUTUP'
+      (s) => resolveEffectiveSessionStatus(s, referenceDate) === 'DITUTUP'
     );
 
     let statusKegiatan = 'IDLE';
@@ -169,6 +174,9 @@ export const buildAslabDashboardMetrics = ({
       radiusMeters: Number(lab.radiusMeters ?? 50),
       gracePeriodMinutes: Number(lab.gracePeriodMinutes ?? 15),
       lateFineAmount: Number(lab.lateFineAmount ?? 10000),
+      pertemuanPerMinggu: Number(lab.pertemuanPerMinggu ?? 2),
+      totalPertemuan: Number(lab.totalPertemuan ?? 12),
+      jadwalMingguan: Array.isArray(lab.jadwalMingguan) ? lab.jadwalMingguan : [],
       isActive: lab.isActive !== false,
       statusKegiatan,
       studentCount,
@@ -176,24 +184,26 @@ export const buildAslabDashboardMetrics = ({
     };
   });
 
-  // 3. Jadwal Praktikum Sedang Berlangsung & Akan Datang
+  // 3. Jadwal Praktikum Sedang Berlangsung & Akan Datang (memperhitungkan auto-close pasca jadwalSelesaiAt)
   const ongoingSessions = safeSessions.filter(
-    (s) => s.status === 'open' || s.statusSesi === 'DIBUKA'
+    (s) => resolveEffectiveSessionStatus(s, referenceDate) === 'DIBUKA'
   );
 
   const upcomingSessions = safeSessions.filter(
-    (s) => s.statusSesi === 'DITUTUP' && s.status !== 'open'
+    (s) => resolveEffectiveSessionStatus(s, referenceDate) === 'DITUTUP'
   );
 
   // 4. Riwayat Kegiatan Praktikum Selesai (Terfilter Periode Waktu)
   const completedSessions = safeSessions.filter(
-    (s) => s.statusSesi === 'SELESAI' || (!s.statusSesi && s.status === 'closed' && s.waktuTutup)
+    (s) =>
+      resolveEffectiveSessionStatus(s, referenceDate) === 'SELESAI' ||
+      (!s.statusSesi && s.status === 'closed' && s.waktuTutup)
   );
 
   const activityHistory = filterByPeriod(
     completedSessions,
     period,
-    (s) => s.waktuTutup || s.updatedAt || s.tanggalAktif || s.createdAt,
+    (s) => s.autoClosedAt || s.waktuTutup || s.jadwalSelesaiAt || s.updatedAt || s.tanggalAktif || s.createdAt,
     referenceDate
   );
 

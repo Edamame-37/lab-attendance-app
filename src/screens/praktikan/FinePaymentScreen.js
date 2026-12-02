@@ -6,6 +6,7 @@ import {
   FlatList,
   TouchableOpacity,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp } from '@/context/AppContext';
 import { radius, spacing } from '@/theme';
 
@@ -156,7 +157,10 @@ export default function FinePaymentScreen({
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: tema.canvas }]}>
+    <SafeAreaView
+      edges={['top', 'right', 'bottom', 'left']}
+      style={[styles.container, { backgroundColor: tema.canvas }]}
+    >
       <Text style={[styles.title, { color: tema.textPrimary }]}>
         Tagihan Denda
       </Text>
@@ -205,7 +209,7 @@ export default function FinePaymentScreen({
           </Text>
         }
       />
-    </View>
+    </SafeAreaView>
   );
 }
 

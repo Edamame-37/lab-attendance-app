@@ -10,7 +10,7 @@
  * @author Farrel (feature/lab-attendance-firestore)
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -21,8 +21,9 @@ import {
   Modal,
   Alert,
   ActivityIndicator,
-  SafeAreaView,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '@/context/AppContext';
@@ -30,12 +31,21 @@ import { useAuth } from '@/context/AuthContext';
 import { useAttendance } from '@/hooks/useAttendance';
 import { AttendanceRecapCard } from '@/components/asisten/AttendanceRecapCard';
 import { subscribeToLabs } from '@/services/labService';
-import { filterSessionsForAsprak } from '@/services/firestoreService';
+import {
+  canAsprakManageLab,
+  filterSessionsForUser,
+  isSessionOpenForAttendance,
+  syncExpiredSessions,
+} from '@/services/firestoreService';
+import {
+  formatDateToWibIso,
+  resolveEffectiveSessionStatus,
+} from '@/services/fineService';
 
 export default function SesiScreen(): React.JSX.Element {
   const router = useRouter();
   const { tema } = useApp();
-  const { userProfile } = useAuth();
+  const { role, userProfile } = useAuth();
 
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
 
@@ -50,19 +60,27 @@ export default function SesiScreen(): React.JSX.Element {
   const [formKode, setFormKode] = useState<string>('PPK-2026');
   const [formNamaPraktikum, setFormNamaPraktikum] = useState<string>('');
   const [formTopik, setFormTopik] = useState<string>('');
-  const [formKelas, setFormKelas] = useState<string>('TI-3A');
+  const [formKelas, setFormKelas] = useState<string>('A');
   const [formRuangLab, setFormRuangLab] = useState<string>('Lab RPL 1');
   const [formLabId, setFormLabId] = useState<string>('');
   const [formHari, setFormHari] = useState<string>('Senin');
   const [formJamMulai, setFormJamMulai] = useState<string>('08:00');
   const [formJamSelesai, setFormJamSelesai] = useState<string>('10:30');
+  // Field skema baru: urutan pertemuan, minggu, dan tanggal pelaksanaan
+  const [formPertemuanKe, setFormPertemuanKe] = useState<string>('1');
+  const [formMingguKe, setFormMingguKe] = useState<string>('1');
+  const [formTanggalPraktikum, setFormTanggalPraktikum] = useState<string>(() => formatDateToWibIso());
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   // Form buka sesi
   const [openCatatan, setOpenCatatan] = useState<string>('');
 
   // Hook real-time attendance Firestore
   const attendanceHook: any = useAttendance(selectedSessionId);
-  const sessions: any[] = attendanceHook.sessions || [];
+  const sessions: any[] = useMemo(
+    () => (Array.isArray(attendanceHook.sessions) ? attendanceHook.sessions : []),
+    [attendanceHook.sessions]
+  );
   const attendances: any[] = attendanceHook.attendances || [];
   const loading: boolean = attendanceHook.loading;
   const error: string | null = attendanceHook.error;
@@ -85,11 +103,52 @@ export default function SesiScreen(): React.JSX.Element {
     return unsubscribe;
   }, []);
 
-  // Filter sesi khusus laboratorium tanggung jawab Asprak (SRS-FT-20)
+  // Ticker 30 detik & sinkronisasi auto-close sesi kedaluwarsa + pencatatan TIDAK_HADIR oleh Asisten
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!sessions.length) return;
+    void syncExpiredSessions(sessions, {
+      labs: activeLabs,
+      isAsistenUser: true,
+    });
+  }, [sessions, activeLabs, nowTick]);
+
+  // Ref ScrollView modal (menggunakan ComponentRef untuk kompatibilitas React Native 0.88)
+  // agar input yang difokuskan otomatis digulir ke atas soft keyboard
+  const createModalScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const editModalScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const openModalScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  /**
+   * Menggulir ScrollView modal ke bagian bawah saat input baris bawah difokuskan
+   * sehingga kolom input dan tombol aksi tetap terlihat di atas keyboard.
+   */
+  const scrollModalToBottom = (
+    scrollRef: React.RefObject<React.ComponentRef<typeof ScrollView> | null>
+  ): void => {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  };
+
+  // Filter lab yang boleh dikelola Asprak sesuai canManageSessionLab di Firestore Rules
   const assignedLabs = activeLabs.filter(
     (lab: any) => Array.isArray(lab.asprakIds) && lab.asprakIds.includes(userProfile?.uid)
   );
-  const displayedSessions: any[] = filterSessionsForAsprak(sessions, activeLabs, userProfile?.uid || '');
+  const manageableLabs = activeLabs.filter((lab: any) =>
+    canAsprakManageLab(lab, userProfile?.uid)
+  );
+  // Hanya tampilkan jadwal yang sudah terbagi untuk akun aktif (Asprak: 7 sesi miliknya, Aslab: sesi terbagi)
+  const displayedSessions: any[] = filterSessionsForUser(sessions, {
+    role: role || 'asisten',
+    uid: userProfile?.uid || '',
+    userClass: userProfile?.kelas || '',
+    labs: activeLabs,
+  });
 
   // Cari sesi aktif saat ini
   const activeSelectedSession: any =
@@ -109,6 +168,12 @@ export default function SesiScreen(): React.JSX.Element {
     }
 
     const selectedLab = activeLabs.find((lab) => lab.id === formLabId);
+    const parsedPertemuan = Math.max(1, parseInt(formPertemuanKe, 10) || 1);
+    const labPertemuanPerMinggu = selectedLab?.pertemuanPerMinggu ?? 2;
+    const parsedMinggu = Math.max(
+      1,
+      parseInt(formMingguKe, 10) || Math.ceil(parsedPertemuan / labPertemuanPerMinggu)
+    );
 
     const payload = {
       kodeMataKuliah: formKode.trim(),
@@ -120,6 +185,11 @@ export default function SesiScreen(): React.JSX.Element {
       hari: formHari.trim(),
       jamMulai: formJamMulai.trim(),
       jamSelesai: formJamSelesai.trim(),
+      pertemuanKe: parsedPertemuan,
+      mingguKe: parsedMinggu,
+      pertemuanPerMinggu: labPertemuanPerMinggu,
+      totalPertemuan: selectedLab?.totalPertemuan ?? 12,
+      tanggalPraktikum: formTanggalPraktikum.trim() || formatDateToWibIso(),
       gracePeriodMinutes: selectedLab?.gracePeriodMinutes ?? 15,
       lateFineAmount: selectedLab?.lateFineAmount ?? 10000,
       namaAsisten: userProfile.nama,
@@ -139,6 +209,13 @@ export default function SesiScreen(): React.JSX.Element {
 
   // Handler Buka Form Edit Sesi (SRS-FT-02)
   const onOpenEditModal = (sesi: any) => {
+    if (sesi.statusSesi === 'SELESAI') {
+      Alert.alert(
+        'Sesi Telah Selesai',
+        'Sesi praktikum yang sudah berstatus SELESAI telah dikunci dan tidak dapat diubah lagi.'
+      );
+      return;
+    }
     setTargetSessionToEdit(sesi);
     setFormKode(sesi.kodeMataKuliah || 'PPK-2026');
     setFormNamaPraktikum(sesi.namaPraktikum || '');
@@ -149,6 +226,9 @@ export default function SesiScreen(): React.JSX.Element {
     setFormHari(sesi.hari || 'Senin');
     setFormJamMulai(sesi.jamMulai || '08:00');
     setFormJamSelesai(sesi.jamSelesai || '10:30');
+    setFormPertemuanKe(String(sesi.pertemuanKe ?? 1));
+    setFormMingguKe(String(sesi.mingguKe ?? 1));
+    setFormTanggalPraktikum(sesi.tanggalPraktikum || formatDateToWibIso());
     setModalEditVisible(true);
   };
 
@@ -161,6 +241,12 @@ export default function SesiScreen(): React.JSX.Element {
     }
 
     const selectedLab = activeLabs.find((lab) => lab.id === formLabId);
+    const parsedPertemuan = Math.max(1, parseInt(formPertemuanKe, 10) || 1);
+    const labPertemuanPerMinggu = selectedLab?.pertemuanPerMinggu ?? targetSessionToEdit.pertemuanPerMinggu ?? 2;
+    const parsedMinggu = Math.max(
+      1,
+      parseInt(formMingguKe, 10) || Math.ceil(parsedPertemuan / labPertemuanPerMinggu)
+    );
 
     const updatePayload = {
       kodeMataKuliah: formKode.trim(),
@@ -172,6 +258,11 @@ export default function SesiScreen(): React.JSX.Element {
       hari: formHari.trim(),
       jamMulai: formJamMulai.trim(),
       jamSelesai: formJamSelesai.trim(),
+      pertemuanKe: parsedPertemuan,
+      mingguKe: parsedMinggu,
+      pertemuanPerMinggu: labPertemuanPerMinggu,
+      totalPertemuan: selectedLab?.totalPertemuan ?? targetSessionToEdit.totalPertemuan ?? 12,
+      tanggalPraktikum: formTanggalPraktikum.trim() || formatDateToWibIso(),
     };
 
     const res = await handleUpdateSession(targetSessionToEdit.id, updatePayload);
@@ -249,7 +340,10 @@ export default function SesiScreen(): React.JSX.Element {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: tema.canvas }]}>
+    <SafeAreaView
+      edges={['top', 'right', 'bottom', 'left']}
+      style={[styles.safeArea, { backgroundColor: tema.canvas }]}
+    >
       <View style={[styles.container, { backgroundColor: tema.canvas }]}>
         {/* HEADER NAVIGASI */}
         <View style={[styles.navHeader, { backgroundColor: tema.surface, borderBottomColor: tema.border }]}>
@@ -302,21 +396,29 @@ export default function SesiScreen(): React.JSX.Element {
             {/* Action Bar Asisten */}
             <View style={styles.asistenActionBar}>
               <Text style={[styles.sectionHeading, { color: tema.textPrimary }]}>
-                Daftar Sesi Laboratorium ({sessions.length})
+                Daftar Sesi Laboratorium ({displayedSessions.length})
               </Text>
 
               <TouchableOpacity
                 style={[styles.btnAddSession, { backgroundColor: tema.accent }]}
                 onPress={() => {
-                  setFormKode('PPK-2026');
-                  setFormNamaPraktikum('');
+                  // Pilih laboratorium pertama yang memang berhak dikelola akun Asprak saat ini
+                  const defaultLab = manageableLabs[0] || null;
+                  const nextPertemuan =
+                    displayedSessions.filter((s: any) => s.labId === defaultLab?.id).length + 1;
+                  const perMinggu = defaultLab?.pertemuanPerMinggu ?? 2;
+                  setFormKode(defaultLab?.courseCode || 'PPK-2026');
+                  setFormNamaPraktikum(defaultLab?.courseName ? `Praktikum ${defaultLab.courseName}` : '');
                   setFormTopik('');
-                  setFormKelas('TI-3A');
-                  setFormRuangLab('Lab RPL 1');
-                  setFormLabId(activeLabs[0]?.id || '');
-                  setFormHari('Senin');
-                  setFormJamMulai('08:00');
-                  setFormJamSelesai('10:30');
+                  setFormKelas('A');
+                  setFormRuangLab(defaultLab?.name || '');
+                  setFormLabId(defaultLab?.id || '');
+                  setFormHari(defaultLab?.jadwalMingguan?.[0]?.hari || 'Senin');
+                  setFormJamMulai(defaultLab?.jadwalMingguan?.[0]?.jamMulai || '08:00');
+                  setFormJamSelesai(defaultLab?.jadwalMingguan?.[0]?.jamSelesai || '10:30');
+                  setFormPertemuanKe(String(nextPertemuan));
+                  setFormMingguKe(String(Math.ceil(nextPertemuan / perMinggu)));
+                  setFormTanggalPraktikum(formatDateToWibIso());
                   setModalCreateVisible(true);
                 }}
               >
@@ -358,7 +460,30 @@ export default function SesiScreen(): React.JSX.Element {
                         </Text>
                       </View>
                       {attendances.map((item: any, idx: number) => {
-                        const isLate = Boolean(item.isLate || item.attendancePunctuality === 'LATE');
+                        const isAbsent =
+                          item.statusKehadiran === 'TIDAK_HADIR' ||
+                          item.attendancePunctuality === 'ABSENT';
+                        const isLate = !isAbsent && Boolean(item.isLate || item.attendancePunctuality === 'LATE');
+                        const badgeBg = isAbsent
+                          ? '#FEE2E2'
+                          : isLate
+                            ? '#FEF3C7'
+                            : (tema.statusHadirBg || '#DCFCE7');
+                        const badgeColor = isAbsent
+                          ? '#DC2626'
+                          : isLate
+                            ? '#D97706'
+                            : (tema.statusHadir || '#16A34A');
+                        const badgeIcon = isAbsent
+                          ? 'close-circle'
+                          : isLate
+                            ? 'alert-circle'
+                            : 'checkmark-circle';
+                        const badgeText = isAbsent
+                          ? 'TIDAK HADIR'
+                          : isLate
+                            ? `TERLAMBAT (+${item.lateMinutes || 1} mnt)`
+                            : 'TEPAT WAKTU';
                         return (
                           <View
                             key={item.id || item.studentId || idx}
@@ -379,31 +504,21 @@ export default function SesiScreen(): React.JSX.Element {
                             <View
                               style={[
                                 styles.punctualityBadge,
-                                {
-                                  backgroundColor: isLate
-                                    ? '#FEF3C7'
-                                    : (tema.statusHadirBg || '#DCFCE7'),
-                                },
+                                { backgroundColor: badgeBg },
                               ]}
                             >
                               <Ionicons
-                                name={isLate ? 'alert-circle' : 'checkmark-circle'}
+                                name={badgeIcon}
                                 size={13}
-                                color={isLate ? '#D97706' : (tema.statusHadir || '#16A34A')}
+                                color={badgeColor}
                               />
                               <Text
                                 style={[
                                   styles.punctualityBadgeText,
-                                  {
-                                    color: isLate
-                                      ? '#D97706'
-                                      : (tema.statusHadir || '#16A34A'),
-                                  },
+                                  { color: badgeColor },
                                 ]}
                               >
-                                {isLate
-                                  ? `TERLAMBAT (+${item.lateMinutes || 1} mnt)`
-                                  : 'TEPAT WAKTU'}
+                                {badgeText}
                               </Text>
                             </View>
                           </View>
@@ -434,7 +549,11 @@ export default function SesiScreen(): React.JSX.Element {
                 </View>
               ) : (
                 displayedSessions.map((sesi) => {
-                  const isOpen = sesi.status === 'open' || sesi.statusSesi === 'DIBUKA';
+                  // Gunakan status efektif sesi (memperhitungkan penutupan otomatis setelah jadwalSelesaiAt)
+                  const effectiveStatus = resolveEffectiveSessionStatus(sesi, nowTick);
+                  const isOpen = isSessionOpenForAttendance(sesi, nowTick);
+                  const isFinished = effectiveStatus === 'SELESAI';
+                  const statusLabel = effectiveStatus;
                   const isSelected = activeSelectedSession?.id === sesi.id;
 
                   return (
@@ -484,7 +603,7 @@ export default function SesiScreen(): React.JSX.Element {
                               { color: isOpen ? tema.statusHadir || '#16A34A' : tema.textMuted },
                             ]}
                           >
-                            {isOpen ? 'DIBUKA' : 'DITUTUP'}
+                            {statusLabel}
                           </Text>
                         </View>
                       </View>
@@ -498,7 +617,10 @@ export default function SesiScreen(): React.JSX.Element {
                           📍 {sesi.ruangLab}
                         </Text>
                         <Text style={[styles.metaText, { color: tema.textMuted }]}>
-                          🕒 {sesi.hari}, {sesi.jamMulai} - {sesi.jamSelesai} WIB
+                          🗓️ Pertemuan {sesi.pertemuanKe ?? 1}/{sesi.totalPertemuan ?? 12} (Minggu {sesi.mingguKe ?? 1} · {sesi.pertemuanPerMinggu ?? 2}x/minggu)
+                        </Text>
+                        <Text style={[styles.metaText, { color: tema.textMuted }]}>
+                          🕒 {sesi.hari}{sesi.tanggalPraktikum ? ` (${sesi.tanggalPraktikum})` : ''}, {sesi.jamMulai} - {sesi.jamSelesai} WIB
                         </Text>
                         <Text style={[styles.metaText, { color: tema.textMuted }]}>
                           👥 {sesi.daftarPeserta?.length || 0} Mahasiswa Terdaftar
@@ -526,6 +648,16 @@ export default function SesiScreen(): React.JSX.Element {
                               Tutup Sesi
                             </Text>
                           </TouchableOpacity>
+                        ) : isFinished ? (
+                          // Sesi berstatus SELESAI terkunci dan tidak dapat dibuka ulang sesuai validSessionTransition
+                          <View
+                            style={[styles.btnActionControl, { backgroundColor: tema.surfaceRaised, opacity: 0.7 }]}
+                          >
+                            <Ionicons name="checkmark-done-outline" size={14} color={tema.textMuted} />
+                            <Text style={[styles.btnActionControlText, { color: tema.textMuted }]}>
+                              Sesi Selesai
+                            </Text>
+                          </View>
                         ) : (
                           <TouchableOpacity
                             style={[styles.btnActionControl, { backgroundColor: tema.statusHadirBg || '#DCFCE7' }]}
@@ -544,13 +676,17 @@ export default function SesiScreen(): React.JSX.Element {
                         )}
 
                         <TouchableOpacity
-                          style={[styles.btnActionSecondary, { borderColor: tema.border }]}
+                          style={[
+                            styles.btnActionSecondary,
+                            { borderColor: tema.border },
+                            sesi.statusSesi === 'SELESAI' && { opacity: 0.4 },
+                          ]}
                           onPress={() => onOpenEditModal(sesi)}
                           disabled={actionLoading}
                         >
                           <Ionicons name="create-outline" size={14} color={tema.textSecondary} />
                           <Text style={[styles.btnActionSecondaryText, { color: tema.textSecondary }]}>
-                            Ubah
+                            {sesi.statusSesi === 'SELESAI' ? 'Terkunci' : 'Ubah'}
                           </Text>
                         </TouchableOpacity>
 
@@ -576,319 +712,466 @@ export default function SesiScreen(): React.JSX.Element {
         <Modal
           visible={modalCreateVisible}
           transparent
+          statusBarTranslucent
           animationType="slide"
           onRequestClose={() => setModalCreateVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          {/* KeyboardAvoidingView + ScrollView memastikan seluruh input dan tombol tetap terlihat di atas keyboard */}
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior="padding"
+          >
             <View style={[styles.modalBox, { backgroundColor: tema.surface }]}>
-              <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
-                Tambah Sesi Praktikum
-              </Text>
-              <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
-                Data akan tersimpan secara permanen di Cloud Firestore
-              </Text>
+              <ScrollView
+                ref={createModalScrollRef}
+                contentContainerStyle={styles.modalScrollContent}
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
+                  Tambah Sesi Praktikum
+                </Text>
+                <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
+                  Data akan tersimpan secara permanen di Cloud Firestore
+                </Text>
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Kode Mata Kuliah (cth: PPK-2026)"
-                placeholderTextColor={tema.textMuted}
-                value={formKode}
-                onChangeText={setFormKode}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Kode Mata Kuliah (cth: PPK-2026)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formKode}
+                  onChangeText={setFormKode}
+                />
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Nama Praktikum (cth: Praktikum Perangkat Keras)"
-                placeholderTextColor={tema.textMuted}
-                value={formNamaPraktikum}
-                onChangeText={setFormNamaPraktikum}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Nama Praktikum (cth: Praktikum Perangkat Keras)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formNamaPraktikum}
+                  onChangeText={setFormNamaPraktikum}
+                />
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Topik / Materi (cth: Modul 3: Cloud Firestore)"
-                placeholderTextColor={tema.textMuted}
-                value={formTopik}
-                onChangeText={setFormTopik}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Topik / Materi (cth: Modul 3: Cloud Firestore)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formTopik}
+                  onChangeText={setFormTopik}
+                />
 
-              <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Laboratorium untuk presensi lokasi</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.labSelectorRow}>
-                {activeLabs.map((lab) => (
-                  <TouchableOpacity
-                    key={lab.id}
-                    style={[
-                      styles.labOption,
-                      { borderColor: formLabId === lab.id ? tema.accent : tema.border },
-                      formLabId === lab.id && { backgroundColor: tema.accentSurface },
-                    ]}
-                    onPress={() => {
-                      setFormLabId(lab.id);
-                      setFormRuangLab(lab.name);
+                <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Laboratorium untuk presensi lokasi</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.labSelectorRow}
+                >
+                  {manageableLabs.map((lab) => (
+                    <TouchableOpacity
+                      key={lab.id}
+                      style={[
+                        styles.labOption,
+                        { borderColor: formLabId === lab.id ? tema.accent : tema.border },
+                        formLabId === lab.id && { backgroundColor: tema.accentSurface },
+                      ]}
+                      onPress={() => {
+                        setFormLabId(lab.id);
+                        setFormRuangLab(lab.name);
+                      }}
+                    >
+                      <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
+                        {lab.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  {manageableLabs.length === 0 && (
+                    <Text style={styles.labEmptyText}>
+                      Belum ada laboratorium aktif yang ditugaskan kepada akun Anda. Hubungi Aslab untuk penugasan lab.
+                    </Text>
+                  )}
+                </ScrollView>
+
+                {/* Kebijakan Grace Period, Denda & Pertemuan Mingguan (SRS-FT-21) */}
+                {formLabId ? (
+                  <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
+                    <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                    <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
+                      Toleransi{' '}
+                      <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
+                        {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} mnt pasca mulai
+                      </Text>
+                      {' · '}
+                      <Text style={{ fontWeight: '700', color: tema.accent }}>
+                        {manageableLabs.find((l) => l.id === formLabId)?.pertemuanPerMinggu ?? 2}x/minggu
+                      </Text>
+                      {' · Denda '}
+                      <Text style={{ fontWeight: '700', color: '#D97706' }}>
+                        Rp {Number(manageableLabs.find((l) => l.id === formLabId)?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
+                      </Text>
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Pertemuan ke- (cth: 1)"
+                    keyboardType="number-pad"
+                    placeholderTextColor={tema.textMuted}
+                    value={formPertemuanKe}
+                    onChangeText={setFormPertemuanKe}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Minggu ke- (cth: 1)"
+                    keyboardType="number-pad"
+                    placeholderTextColor={tema.textMuted}
+                    value={formMingguKe}
+                    onChangeText={setFormMingguKe}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                  />
+                </View>
+
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Tanggal Praktikum (YYYY-MM-DD)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formTanggalPraktikum}
+                  onChangeText={setFormTanggalPraktikum}
+                  onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                />
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Kelas (cth: A)"
+                    placeholderTextColor={tema.textMuted}
+                    value={formKelas}
+                    onChangeText={setFormKelas}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Ruang Lab"
+                    placeholderTextColor={tema.textMuted}
+                    value={formRuangLab}
+                    editable={false}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Hari"
+                    placeholderTextColor={tema.textMuted}
+                    value={formHari}
+                    onChangeText={setFormHari}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="08:00 - 10:30"
+                    placeholderTextColor={tema.textMuted}
+                    value={`${formJamMulai} - ${formJamSelesai}`}
+                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
+                    onChangeText={(val) => {
+                      const parts = val.split('-');
+                      if (parts[0]) setFormJamMulai(parts[0].trim());
+                      if (parts[1]) setFormJamSelesai(parts[1].trim());
                     }}
+                  />
+                </View>
+
+                <View style={styles.modalBtnRow}>
+                  <TouchableOpacity
+                    style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
+                    onPress={() => setModalCreateVisible(false)}
                   >
-                    <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
-                      {lab.name}
+                    <Text style={{ color: tema.textPrimary }}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.btnModalSubmit, { backgroundColor: tema.accent }]}
+                    onPress={onSubmitCreateSession}
+                    disabled={actionLoading}
+                  >
+                    <Text style={styles.btnModalSubmitText}>
+                      {actionLoading ? 'Menyimpan...' : 'Simpan ke Firestore'}
                     </Text>
                   </TouchableOpacity>
-                ))}
-                {activeLabs.length === 0 && (
-                  <Text style={styles.labEmptyText}>Buat lokasi laboratorium terlebih dahulu.</Text>
-                )}
-              </ScrollView>
-
-              {/* Kebijakan Grace Period & Denda Terpilih (SRS-FT-21) */}
-              {formLabId ? (
-                <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
-                  <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
-                  <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
-                    Kebijakan: Toleransi keterlambatan{' '}
-                    <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
-                      {activeLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} menit
-                    </Text>
-                    {' · Denda '}
-                    <Text style={{ fontWeight: '700', color: '#D97706' }}>
-                      Rp {Number(activeLabs.find((l) => l.id === formLabId)?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
-                    </Text>
-                  </Text>
                 </View>
-              ) : null}
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Kelas (cth: TI-3A)"
-                  placeholderTextColor={tema.textMuted}
-                  value={formKelas}
-                  onChangeText={setFormKelas}
-                />
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Ruang Lab"
-                  placeholderTextColor={tema.textMuted}
-                  value={formRuangLab}
-                  editable={false}
-                />
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Hari"
-                  placeholderTextColor={tema.textMuted}
-                  value={formHari}
-                  onChangeText={setFormHari}
-                />
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="08:00 - 10:30"
-                  placeholderTextColor={tema.textMuted}
-                  value={`${formJamMulai} - ${formJamSelesai}`}
-                  onChangeText={(val) => {
-                    const parts = val.split('-');
-                    if (parts[0]) setFormJamMulai(parts[0].trim());
-                    if (parts[1]) setFormJamSelesai(parts[1].trim());
-                  }}
-                />
-              </View>
-
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
-                  onPress={() => setModalCreateVisible(false)}
-                >
-                  <Text style={{ color: tema.textPrimary }}>Batal</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.btnModalSubmit, { backgroundColor: tema.accent }]}
-                  onPress={onSubmitCreateSession}
-                  disabled={actionLoading}
-                >
-                  <Text style={styles.btnModalSubmitText}>
-                    {actionLoading ? 'Menyimpan...' : 'Simpan ke Firestore'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
 
         {/* MODAL UBAH SESI (ASISTEN - SRS-FT-02) */}
         <Modal
           visible={modalEditVisible}
           transparent
+          statusBarTranslucent
           animationType="slide"
           onRequestClose={() => setModalEditVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior="padding"
+          >
             <View style={[styles.modalBox, { backgroundColor: tema.surface }]}>
-              <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
-                Ubah Sesi Praktikum
-              </Text>
-              <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
-                Memperbarui dokumen sesi di Cloud Firestore
-              </Text>
+              <ScrollView
+                ref={editModalScrollRef}
+                contentContainerStyle={styles.modalScrollContent}
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
+                  Ubah Sesi Praktikum
+                </Text>
+                <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
+                  Memperbarui dokumen sesi di Cloud Firestore
+                </Text>
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Nama Praktikum"
-                placeholderTextColor={tema.textMuted}
-                value={formNamaPraktikum}
-                onChangeText={setFormNamaPraktikum}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Nama Praktikum"
+                  placeholderTextColor={tema.textMuted}
+                  value={formNamaPraktikum}
+                  onChangeText={setFormNamaPraktikum}
+                />
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
-                placeholder="Topik Materi"
-                placeholderTextColor={tema.textMuted}
-                value={formTopik}
-                onChangeText={setFormTopik}
-              />
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Topik Materi"
+                  placeholderTextColor={tema.textMuted}
+                  value={formTopik}
+                  onChangeText={setFormTopik}
+                />
 
-              <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Laboratorium untuk presensi lokasi</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.labSelectorRow}>
-                {activeLabs.map((lab) => (
-                  <TouchableOpacity
-                    key={lab.id}
-                    style={[
-                      styles.labOption,
-                      { borderColor: formLabId === lab.id ? tema.accent : tema.border },
-                      formLabId === lab.id && { backgroundColor: tema.accentSurface },
-                    ]}
-                    onPress={() => {
-                      setFormLabId(lab.id);
-                      setFormRuangLab(lab.name);
+                <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Laboratorium untuk presensi lokasi</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.labSelectorRow}
+                >
+                  {manageableLabs.map((lab) => (
+                    <TouchableOpacity
+                      key={lab.id}
+                      style={[
+                        styles.labOption,
+                        { borderColor: formLabId === lab.id ? tema.accent : tema.border },
+                        formLabId === lab.id && { backgroundColor: tema.accentSurface },
+                      ]}
+                      onPress={() => {
+                        setFormLabId(lab.id);
+                        setFormRuangLab(lab.name);
+                      }}
+                    >
+                      <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
+                        {lab.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  {manageableLabs.length === 0 && (
+                    <Text style={styles.labEmptyText}>
+                      Belum ada laboratorium aktif yang ditugaskan kepada akun Anda.
+                    </Text>
+                  )}
+                </ScrollView>
+
+                {/* Kebijakan Grace Period, Denda & Pertemuan Mingguan (SRS-FT-21) */}
+                {formLabId ? (
+                  <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
+                    <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                    <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
+                      Toleransi{' '}
+                      <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
+                        {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} mnt pasca mulai
+                      </Text>
+                      {' · '}
+                      <Text style={{ fontWeight: '700', color: tema.accent }}>
+                        {manageableLabs.find((l) => l.id === formLabId)?.pertemuanPerMinggu ?? 2}x/minggu
+                      </Text>
+                      {' · Denda '}
+                      <Text style={{ fontWeight: '700', color: '#D97706' }}>
+                        Rp {Number(manageableLabs.find((l) => l.id === formLabId)?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
+                      </Text>
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Kelas"
+                    placeholderTextColor={tema.textMuted}
+                    value={formKelas}
+                    onChangeText={setFormKelas}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Ruang Lab"
+                    placeholderTextColor={tema.textMuted}
+                    value={formRuangLab}
+                    editable={false}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Pertemuan ke-"
+                    keyboardType="number-pad"
+                    placeholderTextColor={tema.textMuted}
+                    value={formPertemuanKe}
+                    onChangeText={setFormPertemuanKe}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Minggu ke-"
+                    keyboardType="number-pad"
+                    placeholderTextColor={tema.textMuted}
+                    value={formMingguKe}
+                    onChangeText={setFormMingguKe}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                  />
+                </View>
+
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Tanggal Praktikum (YYYY-MM-DD)"
+                  placeholderTextColor={tema.textMuted}
+                  value={formTanggalPraktikum}
+                  onChangeText={setFormTanggalPraktikum}
+                  onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                />
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="Hari"
+                    placeholderTextColor={tema.textMuted}
+                    value={formHari}
+                    onChangeText={setFormHari}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                  />
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
+                    placeholder="08:00 - 10:30"
+                    placeholderTextColor={tema.textMuted}
+                    value={`${formJamMulai} - ${formJamSelesai}`}
+                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
+                    onChangeText={(val) => {
+                      const parts = val.split('-');
+                      if (parts[0]) setFormJamMulai(parts[0].trim());
+                      if (parts[1]) setFormJamSelesai(parts[1].trim());
                     }}
+                  />
+                </View>
+
+                <View style={styles.modalBtnRow}>
+                  <TouchableOpacity
+                    style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
+                    onPress={() => setModalEditVisible(false)}
                   >
-                    <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
-                      {lab.name}
+                    <Text style={{ color: tema.textPrimary }}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.btnModalSubmit, { backgroundColor: tema.accent }]}
+                    onPress={onSubmitUpdateSession}
+                    disabled={actionLoading}
+                  >
+                    <Text style={styles.btnModalSubmitText}>
+                      {actionLoading ? 'Menyimpan...' : 'Perbarui Sesi'}
                     </Text>
                   </TouchableOpacity>
-                ))}
-                {activeLabs.length === 0 && (
-                  <Text style={styles.labEmptyText}>Buat lokasi laboratorium terlebih dahulu.</Text>
-                )}
-              </ScrollView>
-
-              {/* Kebijakan Grace Period & Denda Terpilih (SRS-FT-21) */}
-              {formLabId ? (
-                <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
-                  <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
-                  <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
-                    Kebijakan: Toleransi keterlambatan{' '}
-                    <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
-                      {activeLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} menit
-                    </Text>
-                    {' · Denda '}
-                    <Text style={{ fontWeight: '700', color: '#D97706' }}>
-                      Rp {Number(activeLabs.find((l) => l.id === formLabId)?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
-                    </Text>
-                  </Text>
                 </View>
-              ) : null}
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Kelas"
-                  placeholderTextColor={tema.textMuted}
-                  value={formKelas}
-                  onChangeText={setFormKelas}
-                />
-                <TextInput
-                  style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                  placeholder="Ruang Lab"
-                  placeholderTextColor={tema.textMuted}
-                  value={formRuangLab}
-                  editable={false}
-                />
-              </View>
-
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
-                  onPress={() => setModalEditVisible(false)}
-                >
-                  <Text style={{ color: tema.textPrimary }}>Batal</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.btnModalSubmit, { backgroundColor: tema.accent }]}
-                  onPress={onSubmitUpdateSession}
-                  disabled={actionLoading}
-                >
-                  <Text style={styles.btnModalSubmitText}>
-                    {actionLoading ? 'Menyimpan...' : 'Perbarui Sesi'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
 
         {/* MODAL BUKA SESI (ASISTEN - SRS-FT-02 & SRS-FT-04) */}
         <Modal
           visible={modalOpenVisible}
           transparent
+          statusBarTranslucent
           animationType="fade"
           onRequestClose={() => setModalOpenVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior="padding"
+          >
             <View style={[styles.modalBox, { backgroundColor: tema.surface }]}>
-              <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
-                Buka Sesi Praktikum
-              </Text>
-              <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
-                {targetSessionToOpen?.namaPraktikum} ({targetSessionToOpen?.kelas})
-              </Text>
-
-              <View style={[styles.modalInput, { borderColor: tema.border, justifyContent: 'center' }]}>
-                <Text style={{ color: tema.textPrimary }}>
-                  {targetSessionToOpen?.ruangLab || 'Laboratorium belum dipilih'}
+              <ScrollView
+                ref={openModalScrollRef}
+                contentContainerStyle={styles.modalScrollContent}
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={[styles.modalTitle, { color: tema.textPrimary }]}>
+                  Buka Sesi Praktikum
                 </Text>
-              </View>
-
-              {/* Info Kebijakan Toleransi & Denda Sesi (SRS-FT-21) */}
-              <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border, marginBottom: 10 }]}>
-                <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
-                <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
-                  Toleransi keterlambatan:{' '}
-                  <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
-                    {targetSessionToOpen?.gracePeriodMinutes ?? 15} menit
-                  </Text>
-                  {' · Denda: '}
-                  <Text style={{ fontWeight: '700', color: '#D97706' }}>
-                    Rp {Number(targetSessionToOpen?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
-                  </Text>
+                <Text style={[styles.modalSub, { color: tema.textSecondary }]}>
+                  {targetSessionToOpen?.namaPraktikum} ({targetSessionToOpen?.kelas})
                 </Text>
-              </View>
 
-              <TextInput
-                style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary, height: 75 }]}
-                placeholder="Catatan / Pengumuman untuk praktikan (opsional)"
-                placeholderTextColor={tema.textMuted}
-                multiline
-                numberOfLines={3}
-                value={openCatatan}
-                onChangeText={setOpenCatatan}
-              />
+                <View style={[styles.modalInput, { borderColor: tema.border, justifyContent: 'center' }]}>
+                  <Text style={{ color: tema.textPrimary }}>
+                    {targetSessionToOpen?.ruangLab || 'Laboratorium belum dipilih'}
+                  </Text>
+                </View>
 
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
-                  onPress={() => setModalOpenVisible(false)}
-                >
-                  <Text style={{ color: tema.textPrimary }}>Batal</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.btnModalSubmit, { backgroundColor: tema.statusHadir || '#16A34A' }]}
-                  onPress={onConfirmOpenSession}
-                  disabled={actionLoading}
-                >
-                  <Text style={styles.btnModalSubmitText}>Buka Sekarang</Text>
-                </TouchableOpacity>
-              </View>
+                {/* Info Kebijakan Toleransi & Denda Sesi (SRS-FT-21) */}
+                <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border, marginBottom: 10 }]}>
+                  <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                  <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
+                    Toleransi keterlambatan:{' '}
+                    <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
+                      {targetSessionToOpen?.gracePeriodMinutes ?? 15} menit
+                    </Text>
+                    {' · Denda: '}
+                    <Text style={{ fontWeight: '700', color: '#D97706' }}>
+                      Rp {Number(targetSessionToOpen?.lateFineAmount ?? 10000).toLocaleString('id-ID')}
+                    </Text>
+                  </Text>
+                </View>
+
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary, height: 75 }]}
+                  placeholder="Catatan / Pengumuman untuk praktikan (opsional)"
+                  placeholderTextColor={tema.textMuted}
+                  multiline
+                  numberOfLines={3}
+                  value={openCatatan}
+                  onChangeText={setOpenCatatan}
+                  onFocus={() => scrollModalToBottom(openModalScrollRef)}
+                />
+
+                <View style={styles.modalBtnRow}>
+                  <TouchableOpacity
+                    style={[styles.btnModalCancel, { backgroundColor: tema.surfaceRaised }]}
+                    onPress={() => setModalOpenVisible(false)}
+                  >
+                    <Text style={{ color: tema.textPrimary }}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.btnModalSubmit, { backgroundColor: tema.statusHadir || '#16A34A' }]}
+                    onPress={onConfirmOpenSession}
+                    disabled={actionLoading}
+                  >
+                    <Text style={styles.btnModalSubmitText}>Buka Sekarang</Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       </View>
     </SafeAreaView>
@@ -1245,6 +1528,10 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 20,
     elevation: 6,
+    maxHeight: '90%',
+  },
+  modalScrollContent: {
+    paddingBottom: 6,
   },
   modalTitle: {
     fontSize: 17,
