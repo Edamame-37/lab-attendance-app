@@ -29,15 +29,13 @@ const firebaseAuth = getAuth();
 
 export default function TagihanDendaRoute() {
   const [fines, setFines] = useState<Fine[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(firebaseAuth.currentUser?.uid));
   const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     const studentId = firebaseAuth.currentUser?.uid;
 
     if (!studentId) {
-      setFines([]);
-      setLoading(false);
       return;
     }
 

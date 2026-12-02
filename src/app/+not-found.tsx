@@ -5,7 +5,8 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Link, Stack } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -16,7 +17,10 @@ export default function NotFoundScreen(): React.JSX.Element {
   return (
     <>
       <Stack.Screen options={{ title: 'Rute Tidak Ditemukan' }} />
-      <View style={styles.container}>
+      <SafeAreaView
+        edges={['top', 'right', 'bottom', 'left']}
+        style={styles.container}
+      >
         <Ionicons name="search-outline" size={48} color="#64748b" style={styles.icon} />
         <Text style={styles.title}>Halaman Tidak Ditemukan</Text>
         <Text style={styles.description}>
@@ -25,7 +29,7 @@ export default function NotFoundScreen(): React.JSX.Element {
         <Link href="/" style={styles.button}>
           Kembali ke Beranda
         </Link>
-      </View>
+      </SafeAreaView>
     </>
   );
 }

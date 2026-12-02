@@ -1,6 +1,6 @@
 # Presensi Praktikum Mobile
 
-Aplikasi presensi laboratorium berbasis React Native dan Expo SDK 58. Sistem mengintegrasikan autentikasi Firebase, pengelolaan laboratorium dan sesi praktikum, presensi berbasis lokasi, rekap real-time, pengajuan izin, serta analisis sentimen lokal EDOM.
+Aplikasi presensi laboratorium berbasis React Native dan Expo SDK 58. Sistem mengintegrasikan autentikasi Firebase, pengelolaan laboratorium dan sesi praktikum untuk tiga peran, presensi berbasis lokasi, rekap real-time, pengajuan izin, analisis sentimen lokal EDOM, denda keterlambatan, serta pembayaran Xendit Test Mode.
 
 ## Daftar Isi
 
@@ -20,11 +20,12 @@ Aplikasi presensi laboratorium berbasis React Native dan Expo SDK 58. Sistem men
 
 ## Ringkasan
 
-Aplikasi dikembangkan dalam tiga sprint:
+Aplikasi dikembangkan dalam empat sprint:
 
 1. **Sprint 1 — Antarmuka dan alur dasar:** navigasi utama, jadwal sesi, presensi, rekap, profil, dan sistem tema.
 2. **Sprint 2 — Firebase dan AI:** autentikasi, sinkronisasi Firestore, pengajuan izin, review asisten, dan klasifikasi sentimen EDOM.
 3. **Sprint 3 — Lokasi dan perangkat:** presensi berbasis radius, pengelolaan lokasi laboratorium, peta interaktif, permission perangkat, dan fondasi notifikasi.
+4. **Sprint 4 — Aslab, denda, dan pembayaran:** role Aslab, bulk insert dan transfer anggota lab, dashboard operasional, grace period, denda keterlambatan, serta pembayaran Xendit melalui backend terverifikasi.
 
 Data produksi aplikasi menggunakan Firebase Authentication dan Cloud Firestore. Identitas pengguna berasal dari dokumen `users/{uid}`, sedangkan role aktif hanya dapat dipilih dari role yang telah diberikan kepada akun tersebut.
 
@@ -32,8 +33,9 @@ Data produksi aplikasi menggunakan Firebase Authentication dan Cloud Firestore. 
 
 | Peran | Akses Utama |
 |---|---|
-| Praktikan | Melihat sesi, melakukan presensi berbasis lokasi, mengajukan izin, melihat status izin, dan membuka peta laboratorium. |
-| Asisten | Mengelola laboratorium dan sesi, membuka atau menutup sesi, melihat rekap kehadiran, serta memproses pengajuan izin. |
+| Praktikan | Melihat sesi, melakukan presensi berbasis lokasi, mengajukan izin, melihat tagihan, membayar denda, membuka riwayat pembayaran, dan melihat peta laboratorium. |
+| Asisten Praktikum (Asprak) | Mengelola sesi pada laboratorium yang ditugaskan, membuka atau menutup sesi, melihat rekap kehadiran, serta memproses pengajuan izin. |
+| Asisten Laboratorium (Aslab) | Mengelola konfigurasi dan anggota laboratorium, melakukan bulk insert dan transfer anggota, serta memantau dashboard operasional dan keuangan denda. |
 
 Dokumen pengguna mendukung satu atau beberapa role resmi:
 
@@ -45,7 +47,7 @@ Dokumen pengguna mendukung satu atau beberapa role resmi:
   "nomorInduk": "21120122140001",
   "kelas": "TI-3A",
   "role": "praktikan",
-  "roles": ["praktikan", "asisten"],
+  "roles": ["praktikan", "asisten", "aslab"],
   "accountStatus": "active"
 }
 ```
@@ -56,7 +58,7 @@ Field `roles` harus diprovisikan melalui Firebase Console atau backend administr
 
 Firebase Authentication menentukan identitas login, sedangkan `users/{uid}` menentukan profil, status akun, dan role yang diizinkan. Role aktif hanya disimpan sebagai preferensi lokal dan tidak dapat memberikan akses di luar `roles`.
 
-Route publik, route akun aktif, dan route khusus role dipisahkan melalui protected routes Expo Router. Firestore Security Rules tetap menjadi enforcement boundary untuk setiap operasi data. Matriks akses, skema field, diagram auth, serta user flow praktikan dan asisten tersedia di [docs/USER_FLOWS_AND_AUTH.md](./docs/USER_FLOWS_AND_AUTH.md).
+Route publik, route akun aktif, dan route khusus `praktikan`, `asisten`, serta `aslab` dipisahkan melalui protected routes Expo Router. Firestore Security Rules tetap menjadi enforcement boundary untuk setiap operasi data. Matriks akses, skema field, diagram auth, serta user flow praktikan dan asisten tersedia di [docs/USER_FLOWS_AND_AUTH.md](./docs/USER_FLOWS_AND_AUTH.md).
 
 ## Fitur per Sprint
 
@@ -97,6 +99,21 @@ Status pada tabel menunjukkan cakupan implementasi fitur, bukan hasil acceptance
 | FT-13 | Notifikasi kegiatan | Praktikan, Asisten | Android notification channel, permission, push token retrieval, dan local notification helper. Pengiriman remote belum tersedia. | Parsial | `src/services/notificationService.js` |
 | FT-14 | Permission dan kondisi perangkat | Praktikan, Asisten | Status izin lokasi/notifikasi, GPS, koneksi, location watcher, dan banner pemulihan. | Tersedia | `src/hooks/useDevicePermissionsAndAlerts.js`, `src/components/common/DeviceConditionBanner.js` |
 
+### Sprint 4 — Aslab, Denda, dan Pembayaran
+
+| Kode SRS | Fitur | Peran | Implementasi | Status | Berkas Utama |
+|---|---|---|---|---|---|
+| FT-15 | Role dan otorisasi Aslab | Aslab | Menambahkan role `aslab`, validasi profil, route guard, dan pembatasan akses melalui Firestore Security Rules. | Tersedia | `src/domain/auth.ts`, `src/components/navigation/RoleRouteGuard.tsx`, `firestore.rules` |
+| FT-16 | Pengelolaan laboratorium | Aslab | Mengelola identitas lab, mata kuliah, lokasi, radius presensi, grace period, nominal denda, dan status aktif. | Tersedia | `src/services/labService.js`, `src/screens/asisten/LabLocationManageScreen.js` |
+| FT-17 | Bulk dan single insert | Aslab | Tiga alur terpisah untuk lab, praktikan, dan Asprak dengan template CSV, staging, accept/deny, serta edit inline sebelum commit. | Tersedia | `src/screens/aslab/BulkInsertScreen.js`, `src/components/aslab/BulkStagingList.js`, `src/services/bulkTemplateService.js` |
+| FT-18 | Transfer anggota lab | Aslab | Memindahkan praktikan, Asprak, atau Aslab antar-laboratorium tanpa mengubah jadwal praktikum. | Tersedia | `src/screens/aslab/LabTransferScreen.js`, `src/services/labService.js` |
+| FT-19 | Dashboard Aslab | Aslab | Filter hari, minggu, dan bulan untuk metrik lab, praktikan, kegiatan, jadwal, riwayat aktivitas, dan keuangan denda real-time. | Tersedia | `src/screens/aslab/AslabDashboardScreen.js`, `src/services/aslabDashboardService.js` |
+| FT-20 | Pengelolaan sesi terfokus | Asprak | Membatasi pengelolaan sesi dan presensi pada laboratorium yang ditugaskan kepada Asprak. | Tersedia | `src/app/sesi.tsx`, `src/services/firestoreService.js`, `firestore.rules` |
+| FT-21 | Keterlambatan dan denda | Praktikan, Asprak | Menghitung keterlambatan dari grace period dan membuat satu tagihan denda ber-ID deterministik; izin disetujui dibebaskan dari denda. | Tersedia | `src/services/fineService.js`, `src/screens/praktikan/AttendanceCheckScreen.js`, `src/screens/asisten/LeaveReviewScreen.js` |
+| FT-22 | Backend pembayaran Xendit | Praktikan | Backend memverifikasi Firebase ID Token, membuat invoice Xendit Test Mode, dan memvalidasi webhook dengan callback token. | Perlu konfigurasi | `backend/src/server.js`, `backend/src/xenditClient.js`, `backend/src/firebaseAdmin.js` |
+| FT-23 | Tagihan dan riwayat pembayaran | Praktikan | Menampilkan tagihan, membuka checkout Xendit, memantau status real-time, dan menyimpan riwayat transaksi persisten. | Tersedia | `src/screens/praktikan/FinePaymentScreen.js`, `src/screens/praktikan/PaymentHistoryScreen.js`, `src/services/paymentService.js` |
+| FT-24 | Notifikasi pembayaran dan finalisasi UI | Praktikan, Asprak, Aslab | Notifikasi lokal untuk tagihan dan perubahan pembayaran serta navigasi terproteksi bagi tiga peran. Pengiriman remote belum tersedia. | Parsial | `src/hooks/useFinePaymentNotifications.js`, `src/services/notificationService.js`, `src/app/_layout.tsx` |
+
 ## Arsitektur dan Alur Utama
 
 ```mermaid
@@ -106,8 +123,9 @@ flowchart TD
   Auth -->|Sudah login| Tabs[Dashboard dan Tab Utama]
 
   Tabs --> Role{Role Aktif}
-  Role -->|Asisten| Lab[Kelola Laboratorium]
-  Lab --> Session[Kelola dan Buka Sesi]
+  Role -->|Aslab| Lab[Konfigurasi Lab dan Anggota]
+  Lab --> AslabDashboard[Dashboard Operasional dan Keuangan]
+  Role -->|Asprak| Session[Kelola Sesi Lab yang Ditugaskan]
   Role -->|Praktikan| Attendance[Presensi Berbasis Lokasi]
   Session --> Attendance
 
@@ -115,6 +133,9 @@ flowchart TD
   Attendance --> Firestore[(Cloud Firestore)]
   Firestore --> Rules[Firestore Security Rules]
   Firestore --> Recap[Rekap Real-time]
+  Firestore --> Fine[Denda Keterlambatan]
+  Fine --> Payment[Backend Payment dan Xendit]
+  Payment --> Firestore
 
   Role --> Leave[Pengajuan atau Review Izin]
   Leave --> AI[EDOM Lokal]
@@ -146,6 +167,26 @@ flowchart LR
 
 Hasil AI bersifat eksperimental dan tidak digunakan sebagai keputusan otomatis.
 
+### Alur Keterlambatan dan Pembayaran Denda
+
+```mermaid
+flowchart TD
+  Attendance[Praktikan melakukan presensi] --> Grace{Melewati grace period?}
+  Grace -- Tidak --> OnTime[Presensi tepat waktu]
+  Grace -- Ya --> Fine[Tagihan denda idempoten]
+  Fine --> Mobile[Aplikasi meminta invoice dengan Firebase ID Token]
+  Mobile --> Backend[Backend pembayaran]
+  Backend --> Xendit[Xendit Test Mode]
+  Xendit --> Checkout[Checkout praktikan]
+  Xendit --> Webhook[Webhook dengan x-callback-token]
+  Webhook --> Backend
+  Backend --> Firestore[(Fines dan payment_transactions)]
+  Firestore --> Status[Status dan riwayat real-time]
+  Firestore --> Notification[Notifikasi lokal praktikan]
+```
+
+Pembayaran denda tidak mengubah status kehadiran. Secret key Xendit dan kredensial Firebase Admin hanya disimpan pada backend.
+
 ## Teknologi
 
 | Teknologi | Kegunaan |
@@ -158,6 +199,9 @@ Hasil AI bersifat eksperimental dan tidak digunakan sebagai keputusan otomatis.
 | Firebase Authentication | Autentikasi email/password. |
 | Cloud Firestore | Penyimpanan dan sinkronisasi data real-time. |
 | Firebase Security Rules | Otorisasi dan validasi data. |
+| Node.js dan Express | Backend pembuatan invoice, pemeriksaan status, dan penerimaan webhook pembayaran. |
+| Firebase Admin SDK | Verifikasi Firebase ID Token serta pembaruan status pembayaran dari backend. |
+| Xendit Invoice API v2 | Checkout dan simulasi pembayaran denda pada Test Mode. |
 | Expo Location | Permission, koordinat, dan akurasi GPS. |
 | react-native-maps | Peta dan marker native. |
 | Expo Notifications | Permission, channel Android, token, dan notifikasi lokal. |
@@ -170,6 +214,7 @@ Hasil AI bersifat eksperimental dan tidak digunakan sebagai keputusan otomatis.
 ppk-mobile-praktikum/
 |-- ai/                         # Model dan inference EDOM
 |-- assets/                     # Ikon, splash screen, dan aset aplikasi
+|-- backend/                    # Backend Express untuk pembayaran Xendit
 |-- scripts/                    # Migrasi role dan audit relasi sesi-lab
 |-- src/
 |   |-- app/                    # Route dan layout Expo Router
@@ -177,9 +222,9 @@ ppk-mobile-praktikum/
 |   |-- config/                 # Konfigurasi Firebase
 |   |-- context/                # AuthContext dan AppContext
 |   |-- features/               # Modul fitur terkomposisi
-|   |-- hooks/                  # Hook presensi dan kondisi perangkat
-|   |-- screens/                # Screen autentikasi, asisten, praktikan, dan peta
-|   |-- services/               # Firebase, lokasi, notifikasi, izin, dan AI
+|   |-- hooks/                  # Hook presensi, kondisi perangkat, dan notifikasi denda
+|   |-- screens/                # Screen autentikasi, Aslab, Asprak, praktikan, dan peta
+|   |-- services/               # Firebase, lab, lokasi, denda, pembayaran, notifikasi, izin, dan AI
 |   |-- theme/                  # Token tema terang dan gelap
 |   `-- types/                  # Kontrak tipe domain
 |-- tests/                      # Unit test Jest
@@ -203,9 +248,20 @@ EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
 EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
 EXPO_PUBLIC_FIREBASE_APP_ID=
 EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID=
+EXPO_PUBLIC_PAYMENT_API_URL=http://localhost:4000
 ```
 
-Konfigurasi client Firebase bukan kredensial server. Keamanan data tetap bergantung pada Authentication, Firestore Security Rules, dan pembatasan akses project.
+Siapkan `backend/.env` berdasarkan `backend/.env.example` untuk layanan pembayaran:
+
+```dotenv
+PORT=4000
+XENDIT_SECRET_KEY=
+XENDIT_WEBHOOK_TOKEN=
+FIREBASE_PROJECT_ID=
+GOOGLE_APPLICATION_CREDENTIALS=./service-account.json
+```
+
+Konfigurasi Firebase client dan `EXPO_PUBLIC_PAYMENT_API_URL` bukan kredensial rahasia. `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, dan service account Firebase wajib berada di environment backend dan tidak boleh dimasukkan ke kode aplikasi atau Git.
 
 ## Menjalankan Proyek
 
@@ -215,6 +271,15 @@ Proyek menggunakan npm karena memiliki `package-lock.json`.
 npm install
 npm run start:dev
 ```
+
+Instal dan jalankan backend pembayaran pada terminal terpisah:
+
+```bash
+npm --prefix backend install
+npm --prefix backend run dev
+```
+
+Backend default berjalan pada port `4000`. Untuk pengujian melalui perangkat fisik, gunakan URL backend yang dapat dijangkau perangkat pada `EXPO_PUBLIC_PAYMENT_API_URL`; `localhost` pada perangkat tidak mengarah ke komputer pengembangan.
 
 Perintah pengembangan lain:
 
@@ -289,6 +354,8 @@ Konfigurasi profil build tersedia pada `eas.json`.
 ## Batasan Implementasi
 
 - Push notification belum dikirim end-to-end ke perangkat pengguna lain. Repository baru menyediakan permission, channel Android, token retrieval, listener, dan local notification helper. Remote delivery masih memerlukan penyimpanan token serta backend tepercaya.
+- Pembayaran menggunakan Xendit Test Mode dan memerlukan backend aktif, kredensial sandbox, serta endpoint webhook HTTPS yang dapat dijangkau Xendit.
+- Status pembayaran hanya boleh diperbarui backend setelah verifikasi webhook. Pengujian end-to-end tidak tersedia sebelum Firebase Admin, Xendit, dan URL backend dikonfigurasi.
 - Rules dan indexes pada repository baru aktif setelah dideploy ke project Firebase target.
 - Validasi GPS mengurangi input lokasi buruk, tetapi tidak menjamin perangkat bebas dari location spoofing.
 - Model EDOM merupakan baseline penelitian dan belum divalidasi khusus untuk alasan izin praktikum.
@@ -302,6 +369,7 @@ Konfigurasi profil build tersedia pada `eas.json`.
 | [PRAKMOBILE1.md](./PRAKMOBILE1.md) | Analisis kebutuhan, domain, dan pembagian tugas Sprint 1. |
 | [PRAKMOBILE2.md](./PRAKMOBILE2.md) | SRS dan rancangan implementasi Sprint 2. |
 | [PRAKMOBILE3.md](./PRAKMOBILE3.md) | SRS lokasi, peta, notifikasi, dan pembagian tugas Sprint 3. |
+| [PRAKMOBILE4.md](./PRAKMOBILE4.md) | SRS role Aslab, manajemen lab, denda, pembayaran Xendit, dan pembagian tugas Sprint 4. |
 | [AUDITSYS19NOV.md](./AUDITSYS19NOV.md) | Audit teknis, addendum, hasil remediasi, dan langkah aktivasi environment. |
 | [AUDIT_USERFLOW_AUTH_24NOV2026.md](./AUDIT_USERFLOW_AUTH_24NOV2026.md) | Perbandingan kondisi aktual dan ideal untuk auth, role, user flow, serta hasil penyesuaian. |
 | [docs/USER_FLOWS_AND_AUTH.md](./docs/USER_FLOWS_AND_AUTH.md) | Kontrak role, skema profil, proteksi route, provisioning, dan diagram user flow. |

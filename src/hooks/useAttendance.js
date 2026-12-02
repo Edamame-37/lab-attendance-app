@@ -17,6 +17,7 @@ import {
   deleteSession,
   submitAttendance,
 } from '../services/firestoreService';
+import { resolveEffectiveSessionStatus } from '../services/fineService';
 
 /**
  * Hook useAttendance
@@ -104,11 +105,9 @@ export const useAttendance = (sessionId = '', studentId = '') => {
     };
   }, [sessionId, studentId]);
 
-  // Sesi-sesi yang saat ini berstatus 'open' atau 'DIBUKA'
+  // Sesi-sesi yang saat ini aktif (DIBUKA dan belum melewati jadwal selesai)
   const activeSessions = useMemo(() => {
-    return sessions.filter(
-      (s) => s.status === 'open' || s.statusSesi === 'DIBUKA'
-    );
+    return sessions.filter((s) => resolveEffectiveSessionStatus(s) === 'DIBUKA');
   }, [sessions]);
 
   // Data sesi yang sedang aktif dipilih berdasarkan sessionId
@@ -117,14 +116,18 @@ export const useAttendance = (sessionId = '', studentId = '') => {
     return sessions.find((s) => s.id === sessionId) || null;
   }, [sessions, sessionId]);
 
-  // Status apakah praktikan sudah presensi di sesi ini
+  // Status apakah praktikan sudah memiliki catatan presensi HADIR pada sesi ini
   const isAlreadyAttended = useMemo(() => {
-    if (userAttendanceRecord) return true;
+    if (userAttendanceRecord) {
+      return userAttendanceRecord.statusKehadiran !== 'TIDAK_HADIR';
+    }
     if (!studentId || attendances.length === 0) return false;
-    return attendances.some((att) => att.studentId === studentId);
+    return attendances.some(
+      (att) => att.studentId === studentId && att.statusKehadiran !== 'TIDAK_HADIR'
+    );
   }, [userAttendanceRecord, attendances, studentId]);
 
-  // Statistik rekapitulasi kehadiran untuk asisten
+  // Statistik rekapitulasi kehadiran untuk asisten (termasuk jenis data baru TIDAK_HADIR)
   const stats = useMemo(() => {
     const totalHadir = attendances.filter(
       (a) => a.statusKehadiran === 'HADIR'
@@ -135,11 +138,15 @@ export const useAttendance = (sessionId = '', studentId = '') => {
     const totalSakit = attendances.filter(
       (a) => a.statusKehadiran === 'SAKIT'
     ).length;
+    const totalTidakHadir = attendances.filter(
+      (a) => a.statusKehadiran === 'TIDAK_HADIR' || a.attendancePunctuality === 'ABSENT'
+    ).length;
     return {
-      totalPesertaHadir: attendances.length,
+      totalPesertaHadir: totalHadir,
       hadir: totalHadir,
       izin: totalIzin,
       sakit: totalSakit,
+      tidakHadir: totalTidakHadir,
     };
   }, [attendances]);
 

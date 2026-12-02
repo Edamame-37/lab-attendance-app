@@ -4,12 +4,15 @@ import { Stack, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import useActivityNotifications from '@/hooks/useActivityNotifications';
 import useFinePaymentNotifications from '@/hooks/useFinePaymentNotifications';
 
 function RootNavigator(): React.JSX.Element {
   const { tema, modeTema } = useApp();
   const { isAuthenticated, isLoading, role } = useAuth();
 
+  // Aktifkan inisialisasi izin/channel, notifikasi sesi/jadwal/izin, deep-link, serta notifikasi denda & pembayaran
+  useActivityNotifications();
   useFinePaymentNotifications();
 
   if (isLoading) {
@@ -70,7 +73,7 @@ function RootNavigator(): React.JSX.Element {
             />
             <Stack.Screen
               name="review-izin"
-              options={{ title: 'Review Pengajuan Izin' }}
+              options={{ title: 'Review Pengajuan Izin', headerShown: false }}
             />
           </Stack.Protected>
 
@@ -81,11 +84,11 @@ function RootNavigator(): React.JSX.Element {
             />
             <Stack.Screen
               name="pengajuan-izin"
-              options={{ title: 'Pengajuan Izin' }}
+              options={{ title: 'Pengajuan Izin', headerShown: false }}
             />
             <Stack.Screen
               name="status-izin"
-              options={{ title: 'Status Pengajuan Izin' }}
+              options={{ title: 'Status Pengajuan Izin', headerShown: false }}
             />
             <Stack.Screen
               name="tagihan-denda"

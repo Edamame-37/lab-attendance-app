@@ -4,13 +4,22 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import RadiusStatusCard from '../../components/attendance/RadiusStatusCard';
+import { BadgeStatus } from '../../components/common/BadgeStatus';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import {
+  filterSessionsForUser,
+  isSessionOpenForAttendance,
+  isStudentEnrolledInSession,
   subscribeToSessions,
   subscribeToUserAttendance,
   submitAttendance,
+  syncExpiredSessions,
 } from '../../services/firestoreService';
+import {
+  isSessionScheduleExpired,
+  resolveEffectiveSessionStatus,
+} from '../../services/fineService';
 import { getLabById } from '../../services/labService';
 import {
   calculateDistanceMeters,
@@ -31,17 +40,47 @@ export default function AttendanceCheckScreen() {
   const [labState, setLabState] = useState({ sessionKey: '', data: null });
   const [deviceLocation, setDeviceLocation] = useState(null);
   const [distanceState, setDistanceState] = useState({ sessionKey: '', meters: null });
-  const [attendanceState, setAttendanceState] = useState({ attendanceKey: '', attended: false });
+  const [attendanceState, setAttendanceState] = useState({
+    attendanceKey: '',
+    attended: false,
+    statusKehadiran: '',
+    recordedTime: '',
+  });
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [isLoadingLocation, setIsLoadingLocation] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [locationError, setLocationError] = useState('');
 
-  const selectedSession = useMemo(
-    () => sessions.find((session) => session.id === selectedSessionId) || null,
-    [sessions, selectedSessionId]
+  const currentUid = user?.uid || '';
+  const currentProfileClass = userProfile?.kelas || '';
+
+  // Hanya tampilkan jadwal yang sudah terbagi untuk praktikan aktif
+  const visibleSessions = useMemo(
+    () =>
+      filterSessionsForUser(sessions, {
+        role: 'praktikan',
+        uid: currentUid,
+        userClass: currentProfileClass,
+      }),
+    [sessions, currentUid, currentProfileClass]
   );
+
+  const selectedSession = useMemo(
+    () =>
+      visibleSessions.find((session) => session.id === selectedSessionId) ||
+      sessions.find((session) => session.id === selectedSessionId) ||
+      visibleSessions[0] ||
+      null,
+    [visibleSessions, sessions, selectedSessionId]
+  );
+  const studentClass = String(userProfile?.kelas || '').trim();
+  const sessionClass = String(selectedSession?.kelas || '').trim();
+  // Mendukung validasi daftarPesertaIds lintas kelas acak maupun fallback kelas profil
+  const isClassMatched = selectedSession
+    ? isStudentEnrolledInSession(selectedSession, user?.uid, studentClass)
+    : true;
   const selectedLabId = selectedSession?.labId || '';
   const selectedSessionKey = selectedSession
     ? `${selectedSession.id}:${selectedLabId}`
@@ -54,9 +93,18 @@ export default function AttendanceCheckScreen() {
     ? distanceState.meters
     : null;
   const isAlreadyAttended =
-    attendanceState.attendanceKey === attendanceKey && attendanceState.attended;
-  const isSessionOpen =
-    selectedSession?.status === 'open' || selectedSession?.statusSesi === 'DIBUKA';
+    attendanceState.attendanceKey === attendanceKey &&
+    attendanceState.attended &&
+    attendanceState.statusKehadiran !== 'TIDAK_HADIR';
+  const isMarkedAbsent =
+    attendanceState.attendanceKey === attendanceKey &&
+    attendanceState.statusKehadiran === 'TIDAK_HADIR';
+  const recordedAttendanceTime =
+    attendanceState.attendanceKey === attendanceKey ? attendanceState.recordedTime : '';
+  // Selaraskan status sesi terbuka dengan Firestore Rules dan penutupan otomatis jadwalSelesaiAt
+  const isScheduleEnded = isSessionScheduleExpired(selectedSession, nowTick);
+  const isSessionOpen = isSessionOpenForAttendance(selectedSession, nowTick);
+  const selectedSessionStatus = resolveEffectiveSessionStatus(selectedSession, nowTick);
   const effectiveRadius = Number(lab?.radiusMeters) || 0;
   const isInsideRadius =
     Number.isFinite(distanceMeters) &&
@@ -73,8 +121,9 @@ export default function AttendanceCheckScreen() {
         const requestedExists = availableSessions.some(
           (session) => session.id === requestedSessionId
         );
+        // Prioritaskan sesi yang valid terbuka (status === 'open' && statusSesi === 'DIBUKA')
         const firstOpenSession = availableSessions.find(
-          (session) => session.status === 'open' || session.statusSesi === 'DIBUKA'
+          (session) => isSessionOpenForAttendance(session)
         );
         setSelectedSessionId((currentId) => {
           if (requestedExists) return requestedSessionId;
@@ -92,6 +141,25 @@ export default function AttendanceCheckScreen() {
       unsubscribe();
     };
   }, [requestedSessionId]);
+
+  // Ticker ringan (30 detik) & sinkronisasi auto-close sesi yang melewati jadwal selesai
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!sessions.length || !user?.uid) return;
+    void syncExpiredSessions(sessions, {
+      isAsistenUser: false,
+      currentUserProfile: {
+        uid: user.uid,
+        nama: userProfile?.nama,
+        nomorInduk: userProfile?.nomorInduk,
+        kelas: userProfile?.kelas,
+      },
+    });
+  }, [sessions, nowTick, user?.uid, userProfile?.nama, userProfile?.nomorInduk, userProfile?.kelas]);
 
   useEffect(() => {
     let isMounted = true;
@@ -117,7 +185,12 @@ export default function AttendanceCheckScreen() {
       user.uid,
       (userAttendance) => {
         if (isMounted) {
-          setAttendanceState({ attendanceKey, attended: Boolean(userAttendance) });
+          setAttendanceState({
+            attendanceKey,
+            attended: Boolean(userAttendance),
+            statusKehadiran: userAttendance?.statusKehadiran || '',
+            recordedTime: userAttendance?.waktuPresensi || '',
+          });
         }
       },
       (subError) => {
@@ -188,12 +261,22 @@ export default function AttendanceCheckScreen() {
         setError(result.message);
         const msg = String(result.message || '').toLowerCase();
         if (msg.includes('sudah melakukan presensi') || msg.includes('hanya diperbolehkan satu kali')) {
-          setAttendanceState({ attendanceKey, attended: true });
+          setAttendanceState((prev) => ({
+            attendanceKey,
+            attended: true,
+            statusKehadiran: prev.statusKehadiran || 'HADIR',
+            recordedTime: prev.recordedTime || '',
+          }));
         }
         return;
       }
 
-      setAttendanceState({ attendanceKey, attended: true });
+      setAttendanceState({
+        attendanceKey,
+        attended: true,
+        statusKehadiran: 'HADIR',
+        recordedTime: result.data?.waktuPresensi || '',
+      });
 
       if (result.isLate) {
         Alert.alert(
@@ -210,7 +293,7 @@ export default function AttendanceCheckScreen() {
       } else {
         Alert.alert(
           'Presensi Berhasil',
-          'Presensi Anda berhasil dicatat tepat waktu ke dalam Cloud Firestore!'
+          'Presensi Anda berhasil dicatat tepat waktu.'
         );
       }
     } catch (submitError) {
@@ -222,14 +305,19 @@ export default function AttendanceCheckScreen() {
 
   const disabledReason = useMemo(() => {
     if (!selectedSession) return 'Pilih sesi praktikum terlebih dahulu.';
+    if (isMarkedAbsent) return 'Jadwal sesi telah berakhir. Status Anda tercatat TIDAK HADIR.';
+    if (isScheduleEnded) return 'Jadwal sesi telah berakhir. Sesi ditutup otomatis dan tidak dapat presensi lagi.';
     if (!isSessionOpen) return 'Sesi belum dibuka atau sudah ditutup.';
+    if (!isClassMatched) {
+      return `Sesi ini khusus kelas ${sessionClass}, sedangkan kelas akun Anda adalah ${studentClass}.`;
+    }
     if (!selectedSession.labId || !lab) return 'Lokasi laboratorium belum dikonfigurasi.';
     if (lab.isActive === false) return 'Laboratorium untuk sesi ini sedang nonaktif.';
     if (isAlreadyAttended) return 'Anda sudah melakukan presensi pada sesi ini.';
     if (!deviceLocation) return 'Perbarui lokasi perangkat sebelum melakukan presensi.';
     if (!isInsideRadius) return 'Perangkat berada di luar radius laboratorium.';
     return '';
-  }, [selectedSession, isSessionOpen, lab, isAlreadyAttended, deviceLocation, isInsideRadius]);
+  }, [selectedSession, isMarkedAbsent, isScheduleEnded, isSessionOpen, isClassMatched, sessionClass, studentClass, lab, isAlreadyAttended, deviceLocation, isInsideRadius]);
 
   return (
     <ScreenContainer showHeader={false}>
@@ -239,7 +327,7 @@ export default function AttendanceCheckScreen() {
         </TouchableOpacity>
         <View style={styles.topBarText}>
           <Text style={[styles.pageTitle, { color: tema.textPrimary }]}>Presensi Berbasis Lokasi</Text>
-          <Text style={[styles.pageSubtitle, { color: tema.textSecondary }]}>SRS-FT-09 dan SRS-FT-10</Text>
+          <Text style={[styles.pageSubtitle, { color: tema.textSecondary }]}>Lakukan presensi saat berada di area laboratorium.</Text>
         </View>
       </View>
 
@@ -252,14 +340,14 @@ export default function AttendanceCheckScreen() {
           <Ionicons name="calendar-outline" size={24} color={tema.textMuted} />
           <Text style={[styles.emptyTitle, { color: tema.textPrimary }]}>Belum ada sesi praktikum</Text>
           <Text style={[styles.emptyText, { color: tema.textSecondary }]}>
-            Asisten perlu membuat sesi di Firestore dan mengaitkannya dengan laboratorium sebelum presensi dapat dilakukan.
+            Belum ada sesi praktikum yang tersedia. Silakan hubungi Asisten jika sesi belum muncul.
           </Text>
         </View>
       ) : (
         <>
-          <Text style={[styles.sectionLabel, { color: tema.textPrimary }]}>Pilih sesi</Text>
+          <Text style={[styles.sectionLabel, { color: tema.textPrimary }]}>Pilih sesi ({visibleSessions.length})</Text>
           <View style={styles.sessionList}>
-            {sessions.map((session) => {
+            {visibleSessions.map((session) => {
               const isSelected = session.id === selectedSessionId;
               return (
                 <TouchableOpacity
@@ -274,6 +362,9 @@ export default function AttendanceCheckScreen() {
                     <Text style={[styles.sessionTitle, { color: tema.textPrimary }]}>{session.namaPraktikum}</Text>
                     <Text style={[styles.sessionMeta, { color: tema.textSecondary }]}>
                       {session.kelas} · {session.ruangLab || 'Lab belum dipilih'}
+                      {session.pertemuanKe
+                        ? ` · Pertemuan ${session.pertemuanKe}/${session.totalPertemuan || 12} (${session.pertemuanPerMinggu || 2}x/mgg)`
+                        : ''}
                     </Text>
                   </View>
                   <Ionicons
@@ -292,8 +383,13 @@ export default function AttendanceCheckScreen() {
         <View style={[styles.infoCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
           <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Status sesi</Text>
-            <Text style={[styles.infoValue, { color: isSessionOpen ? '#059669' : '#DC2626' }]}>
-              {isSessionOpen ? 'DIBUKA' : 'DITUTUP'}
+            <BadgeStatus status={selectedSessionStatus} size="sm" />
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Kelas sesi</Text>
+            <Text style={[styles.infoValue, { color: isClassMatched ? tema.textPrimary : '#DC2626' }]}>
+              {sessionClass || '-'}
+              {!isClassMatched && studentClass ? ` (Kelas Anda: ${studentClass})` : ''}
             </Text>
           </View>
           <View style={styles.infoRow}>
@@ -301,15 +397,39 @@ export default function AttendanceCheckScreen() {
             <Text style={[styles.infoValue, { color: tema.textPrimary }]}>{lab?.name || 'Belum dikaitkan'}</Text>
           </View>
           <View style={styles.infoRow}>
+            <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Jadwal & Pertemuan</Text>
+            <Text style={[styles.infoValue, { color: tema.textPrimary }]}>
+              {selectedSession.pertemuanKe
+                ? `Pertemuan ${selectedSession.pertemuanKe}/${selectedSession.totalPertemuan || 12} (${selectedSession.pertemuanPerMinggu || 2}x/mgg) · `
+                : ''}
+              {selectedSession.hari || '-'} {selectedSession.jamMulai || '-'}–{selectedSession.jamSelesai || '-'} WIB
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Status presensi</Text>
-            <Text style={[styles.infoValue, { color: isAlreadyAttended ? '#059669' : tema.textPrimary }]}>
-              {isAlreadyAttended ? 'SUDAH PRESENSI' : 'BELUM PRESENSI'}
+            <Text
+              style={[
+                styles.infoValue,
+                {
+                  color: isMarkedAbsent
+                    ? '#DC2626'
+                    : isAlreadyAttended
+                      ? '#059669'
+                      : tema.textPrimary,
+                },
+              ]}
+            >
+              {isMarkedAbsent
+                ? 'TIDAK HADIR (Jadwal Selesai)'
+                : isAlreadyAttended
+                  ? `SUDAH PRESENSI${recordedAttendanceTime ? ` (${recordedAttendanceTime})` : ''}`
+                  : 'BELUM PRESENSI'}
             </Text>
           </View>
           <View style={styles.infoRow}>
             <Text style={[styles.infoKey, { color: tema.textSecondary }]}>Batas toleransi</Text>
             <Text style={[styles.infoValue, { color: tema.textPrimary }]}>
-              {selectedSession.gracePeriodMinutes ?? lab?.gracePeriodMinutes ?? 15} menit sejak dibuka
+              {selectedSession.gracePeriodMinutes ?? lab?.gracePeriodMinutes ?? 15} mnt setelah jadwal mulai (tutup otomatis saat selesai)
             </Text>
           </View>
           <View style={styles.infoRow}>

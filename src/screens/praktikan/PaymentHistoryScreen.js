@@ -6,6 +6,7 @@ import {
   StyleSheet,
   FlatList,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp } from '@/context/AppContext';
 import { radius, spacing } from '@/theme';
 
@@ -137,7 +138,10 @@ export default function PaymentHistoryScreen({
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: tema.canvas }]}>
+    <SafeAreaView
+      edges={['top', 'right', 'bottom', 'left']}
+      style={[styles.container, { backgroundColor: tema.canvas }]}
+    >
       <Text style={[styles.title, { color: tema.textPrimary }]}>
         Riwayat Pembayaran
       </Text>
@@ -168,7 +172,7 @@ export default function PaymentHistoryScreen({
           </View>
         }
       />
-    </View>
+    </SafeAreaView>
   );
 }
 

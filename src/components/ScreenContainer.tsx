@@ -18,7 +18,7 @@ import {
   ViewStyle,
   StyleProp,
   Platform,
-  StatusBar as RNStatusBar,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -35,6 +35,8 @@ export interface ScreenContainerProps {
   contentContainerStyle?: StyleProp<ViewStyle>;
   /** Properti opsional untuk penyesuaian gaya area aman */
   style?: StyleProp<ViewStyle>;
+  /** Ref opsional untuk mengontrol ScrollView */
+  scrollRef?: React.RefObject<any>;
   /** Properti legacy opsional untuk kompatibilitas ke belakang */
   title?: string;
   badge?: string;
@@ -47,15 +49,12 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   showHeader = true,
   contentContainerStyle,
   style,
+  scrollRef,
 }) => {
   const { tema, modeTema } = useApp();
   const insets = useSafeAreaInsets();
 
-  // Hitung padding atas aman untuk Android dan iOS agar tidak tertutup notch / status bar
-  const topInset =
-    Platform.OS === 'android'
-      ? Math.max(insets.top, RNStatusBar.currentHeight || 0) + 10
-      : insets.top;
+  const safeBottomPadding = Math.max(40, insets.bottom + spacing.md);
 
   // Injeksi Google Font Figtree pada runtime browser web agar identik dengan trydesign.html
   useEffect(() => {
@@ -88,18 +87,29 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
         styles.safeArea,
         {
           backgroundColor: tema.canvas,
-          paddingTop: topInset,
+          paddingTop: insets.top,
         },
         style,
       ]}
     >
       <StatusBar style={modeTema === 'dark' ? 'light' : 'dark'} />
       <View style={styles.webCenteringOuter}>
-        <View style={styles.mobileShell}>
+        {/* KeyboardAvoidingView + ScrollView memastikan input pada seluruh layar form tidak tertutup keyboard */}
+        <KeyboardAvoidingView
+          style={styles.mobileShell}
+          behavior="padding"
+        >
           <ScrollView
-            contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
+            ref={scrollRef}
+            contentContainerStyle={[
+              styles.scrollContent,
+              contentContainerStyle,
+              { paddingBottom: safeBottomPadding },
+            ]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
           >
             {/* Header terpadu (Avatar pengguna + nama + tombol alih peran) */}
             {showHeader && <AppHeader />}
@@ -107,7 +117,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
             {/* Konten utama halaman */}
             {children}
           </ScrollView>
-        </View>
+        </KeyboardAvoidingView>
       </View>
     </View>
   );
@@ -131,7 +141,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: spacing.gutter,
     paddingTop: spacing.xs,
-    paddingBottom: 40,
     gap: 14,
   },
 });

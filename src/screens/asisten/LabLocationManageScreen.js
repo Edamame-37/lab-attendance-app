@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -24,12 +24,16 @@ const EMPTY_FORM = {
   radiusMeters: '50',
   gracePeriodMinutes: '15',
   lateFineAmount: '10000',
+  // Konfigurasi default multi-pertemuan per minggu praktikum
+  pertemuanPerMinggu: '2',
+  totalPertemuan: '12',
 };
 
 export default function LabLocationManageScreen() {
   const router = useRouter();
   const { tema } = useApp();
   const { user } = useAuth();
+  const scrollRef = useRef(null);
   const [labs, setLabs] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingLabId, setEditingLabId] = useState('');
@@ -74,7 +78,17 @@ export default function LabLocationManageScreen() {
       radiusMeters: String(lab.radiusMeters ?? 50),
       gracePeriodMinutes: String(lab.gracePeriodMinutes ?? 15),
       lateFineAmount: String(lab.lateFineAmount ?? 10000),
+      pertemuanPerMinggu: String(lab.pertemuanPerMinggu ?? 2),
+      totalPertemuan: String(lab.totalPertemuan ?? 12),
     });
+    // Otomatis scroll ke formulir di atas agar pengguna langsung melihat mode ubah
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    }, 50);
+    Alert.alert(
+      'Mode Ubah Aktif',
+      `Data laboratorium "${lab.name}" telah dimuat ke formulir di atas. Silakan ubah data lalu tekan "Simpan Laboratorium".`
+    );
   };
 
   const fillCurrentLocation = async () => {
@@ -136,7 +150,7 @@ export default function LabLocationManageScreen() {
   };
 
   return (
-    <ScreenContainer showHeader={false}>
+    <ScreenContainer showHeader={false} scrollRef={scrollRef}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}>
           <Ionicons name="arrow-back" size={23} color={tema.textPrimary} />
@@ -160,14 +174,21 @@ export default function LabLocationManageScreen() {
         </TouchableOpacity>
       </View>
 
-      <View style={[styles.formCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
+      <View style={[styles.formCard, { backgroundColor: tema.surface, borderColor: editingLabId ? tema.accent : tema.border, borderWidth: editingLabId ? 2 : 1 }]}>
         <View style={styles.formHeader}>
-          <Text style={[styles.formTitle, { color: tema.textPrimary }]}>
-            {editingLabId ? 'Ubah Laboratorium' : 'Tambah Laboratorium'}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={[styles.formTitle, { color: tema.textPrimary }]}>
+              {editingLabId ? 'Ubah Laboratorium' : 'Tambah Laboratorium'}
+            </Text>
+            {editingLabId ? (
+              <View style={{ backgroundColor: tema.accentSurface, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: tema.accent }}>EDIT MODE</Text>
+              </View>
+            ) : null}
+          </View>
           {editingLabId ? (
-            <TouchableOpacity onPress={resetForm}>
-              <Text style={[styles.cancelEdit, { color: tema.accent }]}>Batal edit</Text>
+            <TouchableOpacity onPress={resetForm} style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
+              <Text style={[styles.cancelEdit, { color: '#DC2626' }]}>Batal Edit</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -254,6 +275,25 @@ export default function LabLocationManageScreen() {
             onChangeText={(value) => updateForm('lateFineAmount', value)}
           />
         </View>
+        {/* Konfigurasi jumlah pertemuan per minggu & total pertemuan praktikum */}
+        <View style={styles.coordinateRow}>
+          <TextInput
+            style={[styles.input, styles.flexInput, { color: tema.textPrimary, borderColor: tema.border }]}
+            placeholder="Pertemuan / minggu (cth: 2)"
+            keyboardType="number-pad"
+            placeholderTextColor={tema.textMuted}
+            value={form.pertemuanPerMinggu}
+            onChangeText={(value) => updateForm('pertemuanPerMinggu', value)}
+          />
+          <TextInput
+            style={[styles.input, styles.flexInput, { color: tema.textPrimary, borderColor: tema.border }]}
+            placeholder="Total pertemuan (cth: 12)"
+            keyboardType="number-pad"
+            placeholderTextColor={tema.textMuted}
+            value={form.totalPertemuan}
+            onChangeText={(value) => updateForm('totalPertemuan', value)}
+          />
+        </View>
         <TouchableOpacity style={[styles.outlineButton, { borderColor: tema.accent }]} onPress={fillCurrentLocation} disabled={isLocating}>
           {isLocating ? <ActivityIndicator color={tema.accent} /> : <Ionicons name="locate-outline" size={18} color={tema.accent} />}
           <Text style={[styles.outlineButtonText, { color: tema.accent }]}>Gunakan Lokasi Perangkat</Text>
@@ -270,41 +310,75 @@ export default function LabLocationManageScreen() {
       ) : labs.length === 0 ? (
         <Text style={[styles.emptyText, { color: tema.textSecondary }]}>Belum ada laboratorium.</Text>
       ) : (
-        labs.map((lab) => (
-          <View key={lab.id} style={[styles.labCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
-            <View style={styles.labHeader}>
-              <View style={styles.labTitleBox}>
-                <Text style={[styles.labName, { color: tema.textPrimary }]}>{lab.name}</Text>
-                <Text style={[styles.labCode, { color: tema.textSecondary }]}>{lab.code} · {lab.courseCode || 'Tanpa mata kuliah'}</Text>
-              </View>
-              <Text style={[styles.stateBadge, { color: lab.isActive === false ? '#DC2626' : '#059669' }]}>
-                {lab.isActive === false ? 'NONAKTIF' : 'AKTIF'}
-              </Text>
-            </View>
-            <Text style={[styles.coordinates, { color: tema.textSecondary }]}>
-              {Number.isFinite(Number(lab.latitude)) ? Number(lab.latitude).toFixed(6) : '-'}, {Number.isFinite(Number(lab.longitude)) ? Number(lab.longitude).toFixed(6) : '-'}
-            </Text>
-            {lab.address ? <Text style={[styles.address, { color: tema.textSecondary }]}>{lab.address}</Text> : null}
-            <Text style={[styles.policy, { color: tema.textSecondary }]}>
-              Radius {lab.radiusMeters} m · Grace period {lab.gracePeriodMinutes} menit · Denda Rp {Number(lab.lateFineAmount || 0).toLocaleString('id-ID')}
-            </Text>
-            <View style={styles.memberSummary}>
-              <Text style={[styles.memberCount, { color: tema.textPrimary }]}>{lab.studentMembers?.length || 0} Praktikan</Text>
-              <Text style={[styles.memberCount, { color: tema.textPrimary }]}>{lab.asprakMembers?.length || 0} Asprak</Text>
-            </View>
-            <View style={styles.labActions}>
-              <TouchableOpacity style={[styles.smallButton, { borderColor: tema.accent }]} onPress={() => startEditing(lab)}>
-                <Ionicons name="create-outline" size={16} color={tema.accent} />
-                <Text style={[styles.smallButtonText, { color: tema.accent }]}>Ubah</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.smallButton, { borderColor: lab.isActive === false ? '#059669' : '#DC2626' }]} onPress={() => toggleLabState(lab)}>
-                <Text style={[styles.smallButtonText, { color: lab.isActive === false ? '#059669' : '#DC2626' }]}>
-                  {lab.isActive === false ? 'Aktifkan' : 'Nonaktifkan'}
+        labs.map((lab) => {
+          const isCurrentlyEditing = editingLabId === lab.id;
+          return (
+            <View
+              key={lab.id}
+              style={[
+                styles.labCard,
+                {
+                  backgroundColor: tema.surface,
+                  borderColor: isCurrentlyEditing ? tema.accent : tema.border,
+                  borderWidth: isCurrentlyEditing ? 2 : 1,
+                },
+              ]}
+            >
+              <View style={styles.labHeader}>
+                <View style={styles.labTitleBox}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={[styles.labName, { color: tema.textPrimary }]}>{lab.name}</Text>
+                    {isCurrentlyEditing ? (
+                      <View style={{ backgroundColor: tema.accentSurface, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 }}>
+                        <Text style={{ fontSize: 9, fontWeight: '800', color: tema.accent }}>SEDANG DIUBAH</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={[styles.labCode, { color: tema.textSecondary }]}>{lab.code} · {lab.courseCode || 'Tanpa mata kuliah'}</Text>
+                </View>
+                <Text style={[styles.stateBadge, { color: lab.isActive === false ? '#DC2626' : '#059669' }]}>
+                  {lab.isActive === false ? 'NONAKTIF' : 'AKTIF'}
                 </Text>
-              </TouchableOpacity>
+              </View>
+              <Text style={[styles.coordinates, { color: tema.textSecondary }]}>
+                {Number.isFinite(Number(lab.latitude)) ? Number(lab.latitude).toFixed(6) : '-'}, {Number.isFinite(Number(lab.longitude)) ? Number(lab.longitude).toFixed(6) : '-'}
+              </Text>
+              {lab.address ? <Text style={[styles.address, { color: tema.textSecondary }]}>{lab.address}</Text> : null}
+              <Text style={[styles.policy, { color: tema.textSecondary }]}>
+                Radius {lab.radiusMeters} m · Toleransi {lab.gracePeriodMinutes} mnt · Denda Rp {Number(lab.lateFineAmount || 0).toLocaleString('id-ID')}
+              </Text>
+              <Text style={[styles.policy, { color: tema.accent, fontWeight: '700' }]}>
+                Jadwal: {lab.pertemuanPerMinggu ?? 2} pertemuan/minggu · Total {lab.totalPertemuan ?? 12} pertemuan
+              </Text>
+              <View style={styles.memberSummary}>
+                <Text style={[styles.memberCount, { color: tema.textPrimary }]}>{lab.studentMembers?.length || 0} Praktikan</Text>
+                <Text style={[styles.memberCount, { color: tema.textPrimary }]}>{lab.asprakMembers?.length || 0} Asprak</Text>
+              </View>
+              <View style={styles.labActions}>
+                <TouchableOpacity
+                  style={[
+                    styles.smallButton,
+                    {
+                      borderColor: tema.accent,
+                      backgroundColor: isCurrentlyEditing ? tema.accentSurface : 'transparent',
+                    },
+                  ]}
+                  onPress={() => startEditing(lab)}
+                >
+                  <Ionicons name={isCurrentlyEditing ? 'pencil' : 'create-outline'} size={16} color={tema.accent} />
+                  <Text style={[styles.smallButtonText, { color: tema.accent }]}>
+                    {isCurrentlyEditing ? 'Ubah Ulang' : 'Ubah'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.smallButton, { borderColor: lab.isActive === false ? '#059669' : '#DC2626' }]} onPress={() => toggleLabState(lab)}>
+                  <Text style={[styles.smallButtonText, { color: lab.isActive === false ? '#059669' : '#DC2626' }]}>
+                    {lab.isActive === false ? 'Aktifkan' : 'Nonaktifkan'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        ))
+          );
+        })
       )}
     </ScreenContainer>
   );

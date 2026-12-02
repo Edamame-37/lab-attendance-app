@@ -30,7 +30,7 @@ service cloud.firestore {
     }
 
     function isAsisten() {
-      return hasRole('asisten');
+      return hasRole('asisten') || hasRole('aslab');
     }
 
     function isAslab() {
@@ -116,6 +116,9 @@ service cloud.firestore {
           'radiusMeters',
           'gracePeriodMinutes',
           'lateFineAmount',
+          'pertemuanPerMinggu',
+          'totalPertemuan',
+          'jadwalMingguan',
           'address',
           'aslabId',
           'asprakIds',
@@ -138,6 +141,12 @@ service cloud.firestore {
         data.get('gracePeriodMinutes', 15) >= 0 &&
         data.get('lateFineAmount', 10000) is number &&
         data.get('lateFineAmount', 10000) >= 0 &&
+        // Validasi opsional jumlah pertemuan per minggu & slot jadwal mingguan praktikum
+        data.get('pertemuanPerMinggu', 1) is number &&
+        data.get('pertemuanPerMinggu', 1) >= 1 &&
+        data.get('totalPertemuan', 1) is number &&
+        data.get('totalPertemuan', 1) >= 1 &&
+        data.get('jadwalMingguan', []) is list &&
         data.get('address', '') is string &&
         data.get('aslabId', '') is string &&
         data.get('asprakIds', []) is list &&
@@ -172,6 +181,16 @@ service cloud.firestore {
         get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []) is list &&
         (get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []).size() == 0 ||
           request.auth.uid in get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []));
+    }
+
+    // Memeriksa apakah pengguna merupakan Asprak yang secara eksplisit ditugaskan pada laboratorium.
+    // Digunakan agar sesama Asprak pada laboratorium yang sama dapat membuka, menutup, dan mengelola sesi lab.
+    function isAssignedAsprakOfLab(labId) {
+      return isAsisten() &&
+        labId is string &&
+        exists(/databases/$(database)/documents/labs/$(labId)) &&
+        get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []) is list &&
+        request.auth.uid in get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []);
     }
 
     function validSessionData(data) {
@@ -213,8 +232,17 @@ service cloud.firestore {
           'waktuBuka',
           'waktuTutup',
           'daftarPeserta',
+          'daftarPesertaIds',
           'gracePeriodMinutes',
           'lateFineAmount',
+          'pertemuanKe',
+          'mingguKe',
+          'pertemuanPerMinggu',
+          'totalPertemuan',
+          'tanggalPraktikum',
+          'jadwalMulaiAt',
+          'jadwalSelesaiAt',
+          'autoClosedAt',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -237,10 +265,24 @@ service cloud.firestore {
         (data.waktuBuka == null || data.waktuBuka is timestamp) &&
         (data.waktuTutup == null || data.waktuTutup is timestamp) &&
         data.get('daftarPeserta', []) is list &&
+        data.get('daftarPesertaIds', []) is list &&
         data.get('gracePeriodMinutes', 15) is number &&
         data.get('gracePeriodMinutes', 15) >= 0 &&
         data.get('lateFineAmount', 10000) is number &&
         data.get('lateFineAmount', 10000) >= 0 &&
+        // Validasi opsional metadata multi-pertemuan per minggu & batas waktu jadwal sesi
+        data.get('pertemuanKe', 1) is number &&
+        data.get('pertemuanKe', 1) >= 1 &&
+        data.get('mingguKe', 1) is number &&
+        data.get('mingguKe', 1) >= 1 &&
+        data.get('pertemuanPerMinggu', 1) is number &&
+        data.get('pertemuanPerMinggu', 1) >= 1 &&
+        data.get('totalPertemuan', 1) is number &&
+        data.get('totalPertemuan', 1) >= 1 &&
+        data.get('tanggalPraktikum', '') is string &&
+        (data.get('jadwalMulaiAt', null) == null || data.get('jadwalMulaiAt', null) is timestamp) &&
+        (data.get('jadwalSelesaiAt', null) == null || data.get('jadwalSelesaiAt', null) is timestamp) &&
+        (data.get('autoClosedAt', null) == null || data.get('autoClosedAt', null) is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -252,8 +294,18 @@ service cloud.firestore {
            (after.status == 'open' && after.statusSesi == 'DIBUKA'))) ||
         (before.status == 'open' && before.statusSesi == 'DIBUKA' &&
           ((after.status == 'open' && after.statusSesi == 'DIBUKA') ||
-           (after.status == 'closed' && after.statusSesi == 'SELESAI')))
+           (after.status == 'closed' && after.statusSesi == 'SELESAI'))) ||
+        (before.status == 'closed' && before.statusSesi == 'SELESAI' &&
+          after.status == 'closed' && after.statusSesi == 'SELESAI')
       );
+    }
+
+    // Memeriksa apakah praktikan yang sedang login terdaftar sebagai peserta sesi.
+    // Mendukung penugasan multi-kelas lintas praktikum via `daftarPesertaIds`,
+    // dengan fallback kecocokan `session.kelas == getUserData().kelas` jika daftar peserta kosong.
+    function isPraktikanEnrolledInSession(session) {
+      return (request.auth.uid in session.get('daftarPesertaIds', [])) ||
+        (session.get('daftarPesertaIds', []).size() == 0 && session.kelas == getUserData().kelas);
     }
 
     function validAttendanceCreate(attendanceId) {
@@ -310,7 +362,8 @@ service cloud.firestore {
           'locationCapturedAt',
           'isLate',
           'lateMinutes',
-          'attendancePunctuality'
+          'attendancePunctuality',
+          'recordedBy'
         ]) &&
         attendance.id == attendanceId &&
         attendanceId == attendance.sessionId + '_' + request.auth.uid &&
@@ -324,21 +377,24 @@ service cloud.firestore {
         attendance.distanceMeters is number &&
         attendance.locationCapturedAt is timestamp &&
         attendance.timestamp == request.time &&
-        attendance.locationCapturedAt <= request.time &&
+        attendance.locationCapturedAt <= request.time + duration.value(1, 'm') &&
         attendance.locationCapturedAt >= request.time - duration.value(5, 'm') &&
         attendance.statusKehadiran == 'HADIR' &&
         attendance.studentName == getUserData().nama &&
         attendance.studentNim == getUserData().nomorInduk &&
         attendance.studentClass == getUserData().kelas &&
-        attendance.studentClass == session.kelas &&
+        isPraktikanEnrolledInSession(session) &&
         attendance.namaPraktikum is string &&
         attendance.topikMateri is string &&
         attendance.catatan is string &&
         attendance.waktuPresensi is string &&
         attendance.tanggal is string &&
+        attendance.get('recordedBy', 'student') is string &&
         session.labId == attendance.labId &&
         session.status == 'open' &&
         session.statusSesi == 'DIBUKA' &&
+        // Penolakan server-side: praktikan tidak dapat presensi jika jadwal sesi sudah berakhir
+        (session.get('jadwalSelesaiAt', null) == null || request.time <= session.jadwalSelesaiAt) &&
         lab.isActive == true &&
         lab.location is latlng &&
         lab.radiusMeters is number &&
@@ -353,6 +409,100 @@ service cloud.firestore {
           ((attendance.isLate == true && attendance.lateMinutes > 0 && attendance.attendancePunctuality == 'LATE') ||
            (attendance.isLate == false && attendance.lateMinutes == 0 && attendance.attendancePunctuality == 'ON_TIME'))
         ));
+    }
+
+    // Validasi pembuatan dokumen jenis data baru TIDAK_HADIR (ABSENT) setelah jadwal sesi berakhir/ditutup.
+    // Menggunakan ID deterministik `${sessionId}_${studentId}` sehingga tidak pernah menimpa dokumen HADIR.
+    function validAbsentAttendanceCreate(attendanceId) {
+      let attendance = request.resource.data;
+      let session = get(
+        /databases/$(database)/documents/sessions/$(attendance.sessionId)
+      ).data;
+      let leavePath = /databases/$(database)/documents/leave_requests/$(attendanceId);
+      let isSessionEnded = session.statusSesi == 'SELESAI' ||
+        (session.get('jadwalSelesaiAt', null) is timestamp && request.time > session.jadwalSelesaiAt);
+      let hasApprovedLeave = exists(leavePath) && get(leavePath).data.status == 'approved';
+
+      return attendance.keys().hasAll([
+          'id',
+          'sessionId',
+          'namaPraktikum',
+          'topikMateri',
+          'studentId',
+          'studentName',
+          'studentNim',
+          'studentClass',
+          'statusKehadiran',
+          'isLate',
+          'lateMinutes',
+          'attendancePunctuality',
+          'recordedBy',
+          'catatan',
+          'timestamp',
+          'waktuPresensi',
+          'tanggal',
+          'labId',
+          'location',
+          'locationAccuracyMeters',
+          'distanceMeters',
+          'locationCapturedAt'
+        ]) &&
+        attendance.keys().hasOnly([
+          'id',
+          'sessionId',
+          'namaPraktikum',
+          'topikMateri',
+          'studentId',
+          'studentName',
+          'studentNim',
+          'studentClass',
+          'statusKehadiran',
+          'isLate',
+          'lateMinutes',
+          'attendancePunctuality',
+          'recordedBy',
+          'catatan',
+          'timestamp',
+          'waktuPresensi',
+          'tanggal',
+          'labId',
+          'location',
+          'locationAccuracyMeters',
+          'distanceMeters',
+          'locationCapturedAt'
+        ]) &&
+        attendance.id == attendanceId &&
+        attendanceId == attendance.sessionId + '_' + attendance.studentId &&
+        attendance.sessionId is string &&
+        attendance.studentId is string &&
+        attendance.studentName is string &&
+        attendance.studentNim is string &&
+        attendance.studentClass is string &&
+        attendance.namaPraktikum is string &&
+        attendance.topikMateri is string &&
+        attendance.catatan is string &&
+        attendance.waktuPresensi is string &&
+        attendance.tanggal is string &&
+        attendance.labId == session.labId &&
+        attendance.statusKehadiran == 'TIDAK_HADIR' &&
+        attendance.isLate == false &&
+        attendance.lateMinutes == 0 &&
+        attendance.attendancePunctuality == 'ABSENT' &&
+        attendance.recordedBy in ['system_auto_close', 'asisten_close'] &&
+        attendance.location == null &&
+        attendance.locationAccuracyMeters == null &&
+        attendance.distanceMeters == null &&
+        attendance.locationCapturedAt == null &&
+        attendance.timestamp == request.time &&
+        isSessionEnded &&
+        !hasApprovedLeave &&
+        ((isAsisten() && canManageSessionLab(session.labId)) ||
+          (isPraktikan() &&
+            attendance.studentId == request.auth.uid &&
+            attendance.studentName == getUserData().nama &&
+            attendance.studentNim == getUserData().nomorInduk &&
+            attendance.studentClass == getUserData().kelas &&
+            isPraktikanEnrolledInSession(session)));
     }
 
     function validLeaveCreate(requestId) {
@@ -415,7 +565,7 @@ service cloud.firestore {
         leaveRequest.createdAt == request.time &&
         session.status == 'open' &&
         session.statusSesi == 'DIBUKA' &&
-        session.kelas == getUserData().kelas;
+        isPraktikanEnrolledInSession(session);
     }
 
     function validFineCreate(fineId) {
@@ -502,6 +652,45 @@ service cloud.firestore {
         (!exists(leavePath) || get(leavePath).data.status != 'approved');
     }
 
+    // Validasi dokumen Expo Push Token pada subkoleksi users/{userId}/push_tokens/{tokenId}
+    function validPushTokenData(data, userId) {
+      return data.keys().hasAll(['uid', 'token', 'platform', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'token', 'platform', 'deviceName', 'updatedAt']) &&
+        data.uid == userId &&
+        data.token is string &&
+        (data.token.matches('^ExponentPushToken\\[.+\\]$') ||
+          data.token.matches('^ExpoPushToken\\[.+\\]$')) &&
+        data.platform in ['android', 'ios'] &&
+        data.get('deviceName', '') is string &&
+        data.updatedAt == request.time;
+    }
+
+    // Validasi dokumen registry token perangkat lintas pengguna (tanpa PII) untuk pengiriman Expo Push API langsung
+    function validDevicePushTokenData(data) {
+      return data.keys().hasAll(['uid', 'token', 'platform', 'kelas', 'roles', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'token', 'platform', 'kelas', 'roles', 'deviceName', 'updatedAt']) &&
+        data.uid == request.auth.uid &&
+        data.token is string &&
+        (data.token.matches('^ExponentPushToken\\[.+\\]$') ||
+          data.token.matches('^ExpoPushToken\\[.+\\]$')) &&
+        data.platform in ['android', 'ios'] &&
+        data.kelas is string &&
+        data.roles is list &&
+        data.get('deviceName', '') is string &&
+        data.updatedAt == request.time;
+    }
+
+    match /device_push_tokens/{tokenId} {
+      // Dapat dibaca akun aktif untuk merutekan Expo Push Notification tanpa bergantung server lokal
+      allow read: if isActiveUser();
+
+      allow create, update: if isActiveUser() &&
+        validDevicePushTokenData(request.resource.data);
+
+      allow delete: if isActiveUser() &&
+        resource.data.uid == request.auth.uid;
+    }
+
     match /users/{userId} {
       allow read: if isOwner(userId);
 
@@ -530,6 +719,14 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nama', 'updatedAt']);
 
       allow delete: if false;
+
+      // Subkoleksi token perangkat milik pengguna untuk pengiriman Remote Push Notification (FCM/Expo Push)
+      match /push_tokens/{tokenId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          isActiveUser() &&
+          validPushTokenData(request.resource.data, userId);
+      }
     }
 
     match /labs/{labId} {
@@ -554,6 +751,9 @@ service cloud.firestore {
           'radiusMeters',
           'gracePeriodMinutes',
           'lateFineAmount',
+          'pertemuanPerMinggu',
+          'totalPertemuan',
+          'jadwalMingguan',
           'address',
           'aslabId',
           'asprakIds',
@@ -582,36 +782,75 @@ service cloud.firestore {
         request.resource.data.updatedAt == request.time &&
         labExistsAndActive(request.resource.data.labId);
 
-      allow update: if canManageSessionLab(request.resource.data.labId) &&
-        resource.data.asistenId == request.auth.uid &&
+      // Mengizinkan pembuat sesi, Aslab, atau Asprak yang ditugaskan pada lab sesi untuk mengelola/menutup sesi,
+      // serta jalur penutupan otomatis ketat jika waktu server sudah melewati jadwalSelesaiAt.
+      allow update: if (canManageSessionLab(request.resource.data.labId) &&
+        (resource.data.asistenId == request.auth.uid ||
+          isAslab() ||
+          isAssignedAsprakOfLab(resource.data.labId)) &&
         request.resource.data.asistenId == resource.data.asistenId &&
         request.resource.data.createdAt == resource.data.createdAt &&
         request.resource.data.updatedAt == request.time &&
         validSessionData(request.resource.data) &&
         validSessionTransition(resource.data, request.resource.data) &&
-        labExistsAndActive(request.resource.data.labId);
+        labExistsAndActive(request.resource.data.labId)) ||
+        (isActiveUser() &&
+          resource.data.status == 'open' &&
+          resource.data.statusSesi == 'DIBUKA' &&
+          resource.data.get('jadwalSelesaiAt', null) is timestamp &&
+          request.time > resource.data.jadwalSelesaiAt &&
+          request.resource.data.status == 'closed' &&
+          request.resource.data.statusSesi == 'SELESAI' &&
+          request.resource.data.waktuTutup == request.time &&
+          request.resource.data.autoClosedAt == request.time &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'statusSesi',
+            'waktuTutup',
+            'autoClosedAt',
+            'updatedAt'
+          ]) &&
+          validSessionData(request.resource.data));
 
-      allow delete: if resource.data.asistenId == request.auth.uid &&
+      allow delete: if (resource.data.asistenId == request.auth.uid ||
+          isAslab() ||
+          isAssignedAsprakOfLab(resource.data.labId)) &&
         canManageSessionLab(resource.data.labId);
     }
 
     match /attendances/{attendanceId} {
-      allow read: if isActiveUser() && (
-        resource.data.get('studentId', '') == request.auth.uid ||
+      allow get: if isActiveUser() && (
+        (isPraktikan() && attendanceId.matches('.*_' + request.auth.uid + '$')) ||
         isAsisten() ||
-        isAslab()
+        (exists(/databases/$(database)/documents/attendances/$(attendanceId)) &&
+          resource.data.get('studentId', '') == request.auth.uid)
       );
 
-      allow create: if isPraktikan() && validAttendanceCreate(attendanceId);
+      allow list: if isActiveUser() && (
+        isAsisten() ||
+        resource.data.get('studentId', '') == request.auth.uid
+      );
+
+      allow create: if (isPraktikan() && validAttendanceCreate(attendanceId)) ||
+        validAbsentAttendanceCreate(attendanceId);
 
       allow update, delete: if false;
     }
 
     match /leave_requests/{requestId} {
-      allow read: if isActiveUser() && (
-        resource.data.studentId == request.auth.uid ||
-        isAsisten()
-      );
+      allow get: if isActiveUser() && (
+      isAsisten() ||
+      (isPraktikan() &&
+        requestId.matches('.*_' + request.auth.uid + '$')) ||
+      resource.data.studentId == request.auth.uid
+    );
+
+    allow list: if isActiveUser() && (
+      isAsisten() ||
+      (isPraktikan() &&
+        resource.data.studentId == request.auth.uid)
+    );
 
       allow create: if isPraktikan() && validLeaveCreate(requestId);
 
@@ -628,7 +867,17 @@ service cloud.firestore {
     }
 
     match /fines/{fineId} {
-      allow read: if isActiveUser() && (
+      // Memisahkan allow get dan allow list agar pengecekan idempotensi getDoc
+      // pada dokumen denda deterministik (${sessionId}_${uid}) yang belum ada
+      // tetap diizinkan bagi praktikan pemiliknya tanpa error resource == null.
+      allow get: if isActiveUser() && (
+        (isPraktikan() && fineId.matches('.*_' + request.auth.uid + '$')) ||
+        isAslab() ||
+        isAsisten() ||
+        (resource != null && resource.data.studentId == request.auth.uid)
+      );
+
+      allow list: if isActiveUser() && (
         resource.data.studentId == request.auth.uid ||
         isAslab() ||
         isAsisten()

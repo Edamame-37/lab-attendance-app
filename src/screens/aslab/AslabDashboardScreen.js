@@ -39,7 +39,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { buildAslabDashboardMetrics } from '../../services/aslabDashboardService';
 import { subscribeAllFines } from '../../services/fineService';
-import { subscribeToSessions } from '../../services/firestoreService';
+import { isSessionAssigned, subscribeToSessions } from '../../services/firestoreService';
 import { subscribeToLabs } from '../../services/labService';
 
 const PERIOD_OPTIONS = [
@@ -78,7 +78,10 @@ export default function AslabDashboardScreen() {
 
     const unsubSessions = subscribeToSessions(
       (data) => {
-        setSessions(data || []);
+        // Hanya tampilkan sesi yang sudah terbagi agar tidak dipenuhi slot kosong
+        const allItems = data || [];
+        const assignedItems = allItems.filter(isSessionAssigned);
+        setSessions(assignedItems.length > 0 ? assignedItems : allItems);
         setLoadingSessions(false);
       },
       (err) => {
