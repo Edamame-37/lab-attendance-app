@@ -15,7 +15,11 @@ import { BadgeStatus } from '@/components/common/BadgeStatus';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
-import { subscribeToSessions, syncExpiredSessions } from '@/services/firestoreService';
+import {
+  filterSessionsForUser,
+  subscribeToSessions,
+  syncExpiredSessions,
+} from '@/services/firestoreService';
 import { resolveEffectiveSessionStatus } from '@/services/fineService';
 import { radius, spacing } from '@/theme';
 import type { StatusSesi } from '@/types';
@@ -117,8 +121,18 @@ export default function DashboardScreen(): React.JSX.Element {
     });
   }, [sessions, nowTick, role, user?.uid, userProfile?.nama, userProfile?.nomorInduk, userProfile?.kelas]);
 
-  const sortedSessions = useMemo(
-    () => [...sessions].sort((first, second) => {
+  const currentUid = user?.uid || '';
+  const currentUserClass = userProfile?.kelas || '';
+
+  const sortedSessions = useMemo(() => {
+    // Hanya tampilkan jadwal yang sudah terbagi sesuai akun & peran aktif
+    const visible = filterSessionsForUser(sessions, {
+      role: role || '',
+      uid: currentUid,
+      userClass: currentUserClass,
+    }) as SessionDocument[];
+
+    return [...visible].sort((first, second) => {
       const rank = (item: SessionDocument): number => {
         const st = resolveSessionStatus(item, nowTick);
         if (st === 'DIBUKA') return 2;
@@ -126,9 +140,8 @@ export default function DashboardScreen(): React.JSX.Element {
         return 0;
       };
       return rank(second) - rank(first);
-    }),
-    [sessions, nowTick],
-  );
+    });
+  }, [sessions, nowTick, role, currentUid, currentUserClass]);
 
   const openAttendance = (sessionId?: string): void => {
     router.push({ pathname: '/presensi-lokasi', params: sessionId ? { sessionId } : {} });
