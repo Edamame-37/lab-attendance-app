@@ -14,7 +14,9 @@ import { AttendanceRecapCard } from '@/components/asisten/AttendanceRecapCard';
 import { BadgeStatus } from '@/components/common/BadgeStatus';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AuthContext';
 import {
+  filterSessionsForUser,
   subscribeToSessionAttendances,
   subscribeToSessions,
 } from '@/services/firestoreService';
@@ -53,6 +55,9 @@ const resolveSessionStatus = (session?: FirestoreSession | null): StatusSesi =>
 
 export const RekapPresensiView: React.FC = () => {
   const { tema } = useApp();
+  const { role, user, userProfile } = useAuth();
+  const currentUid = user?.uid || '';
+  const currentUserClass = userProfile?.kelas || '';
   const [sessions, setSessions] = useState<FirestoreSession[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [attendances, setAttendances] = useState<any[]>([]);
@@ -65,15 +70,21 @@ export const RekapPresensiView: React.FC = () => {
 
   useEffect(() => subscribeToSessions(
     (nextSessions: FirestoreSession[]) => {
-      setSessions(nextSessions);
+      // Hanya tampilkan jadwal yang sudah terbagi sesuai akun & peran aktif
+      const scopedSessions = filterSessionsForUser(nextSessions, {
+        role: role || '',
+        uid: currentUid,
+        userClass: currentUserClass,
+      }) as FirestoreSession[];
+      setSessions(scopedSessions);
       setSelectedSessionId((currentId) => {
-        if (currentId && nextSessions.some((session) => session.id === currentId)) {
+        if (currentId && scopedSessions.some((session) => session.id === currentId)) {
           return currentId;
         }
-        const openSession = nextSessions.find(
+        const openSession = scopedSessions.find(
           (session) => session.status === 'open' || session.statusSesi === 'DIBUKA',
         );
-        return openSession?.id || nextSessions[0]?.id || '';
+        return openSession?.id || scopedSessions[0]?.id || '';
       });
       setLoadingSessions(false);
       setErrorMessage('');
@@ -82,7 +93,7 @@ export const RekapPresensiView: React.FC = () => {
       setLoadingSessions(false);
       setErrorMessage('Daftar sesi praktikum tidak dapat dimuat.');
     },
-  ), []);
+  ), [role, currentUid, currentUserClass]);
 
   useEffect(() => {
     if (!selectedSessionId) return undefined;
