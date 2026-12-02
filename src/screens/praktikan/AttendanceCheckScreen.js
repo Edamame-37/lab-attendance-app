@@ -8,7 +8,9 @@ import { BadgeStatus } from '../../components/common/BadgeStatus';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import {
+  filterSessionsForUser,
   isSessionOpenForAttendance,
+  isStudentEnrolledInSession,
   subscribeToSessions,
   subscribeToUserAttendance,
   submitAttendance,
@@ -51,13 +53,34 @@ export default function AttendanceCheckScreen() {
   const [error, setError] = useState('');
   const [locationError, setLocationError] = useState('');
 
+  const currentUid = user?.uid || '';
+  const currentProfileClass = userProfile?.kelas || '';
+
+  // Hanya tampilkan jadwal yang sudah terbagi untuk praktikan aktif
+  const visibleSessions = useMemo(
+    () =>
+      filterSessionsForUser(sessions, {
+        role: 'praktikan',
+        uid: currentUid,
+        userClass: currentProfileClass,
+      }),
+    [sessions, currentUid, currentProfileClass]
+  );
+
   const selectedSession = useMemo(
-    () => sessions.find((session) => session.id === selectedSessionId) || null,
-    [sessions, selectedSessionId]
+    () =>
+      visibleSessions.find((session) => session.id === selectedSessionId) ||
+      sessions.find((session) => session.id === selectedSessionId) ||
+      visibleSessions[0] ||
+      null,
+    [visibleSessions, sessions, selectedSessionId]
   );
   const studentClass = String(userProfile?.kelas || '').trim();
   const sessionClass = String(selectedSession?.kelas || '').trim();
-  const isClassMatched = !sessionClass || !studentClass || studentClass === sessionClass;
+  // Mendukung validasi daftarPesertaIds lintas kelas acak maupun fallback kelas profil
+  const isClassMatched = selectedSession
+    ? isStudentEnrolledInSession(selectedSession, user?.uid, studentClass)
+    : true;
   const selectedLabId = selectedSession?.labId || '';
   const selectedSessionKey = selectedSession
     ? `${selectedSession.id}:${selectedLabId}`
@@ -322,9 +345,9 @@ export default function AttendanceCheckScreen() {
         </View>
       ) : (
         <>
-          <Text style={[styles.sectionLabel, { color: tema.textPrimary }]}>Pilih sesi</Text>
+          <Text style={[styles.sectionLabel, { color: tema.textPrimary }]}>Pilih sesi ({visibleSessions.length})</Text>
           <View style={styles.sessionList}>
-            {sessions.map((session) => {
+            {visibleSessions.map((session) => {
               const isSelected = session.id === selectedSessionId;
               return (
                 <TouchableOpacity
