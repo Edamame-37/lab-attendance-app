@@ -64,7 +64,9 @@
     "seed:leaves": "node seeder/seed-leave-requests.mjs",
     "seed:fines": "node seeder/seed-fines.mjs",
     "seed:payments": "node seeder/seed-payment-transactions.mjs",
-    "seed:push-tokens": "node seeder/seed-push-tokens.mjs"
+    "seed:push-tokens": "node seeder/seed-push-tokens.mjs",
+    "seed:fsm-schedule": "node seeder/seed-fsm-schedule.mjs",
+    "seed:assign-practicums": "node seeder/assign-random-practicums.mjs"
   },
   "private": true
 }
