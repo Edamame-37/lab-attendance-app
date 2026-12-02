@@ -15,8 +15,8 @@ Folder ini berisi skrip seeding modular untuk seluruh koleksi Cloud Firestore pa
 | `seeder/seed-payment-transactions.mjs` | `npm run seed:payments` | `payment_transactions` | 3 transaksi Xendit Test Mode yang merujuk pada `fines` |
 | `seeder/seed-push-tokens.mjs` | `npm run seed:push-tokens` | `users/{uid}/push_tokens` & `device_push_tokens` | 4 dokumen token perangkat (2 pengguna × 2 koleksi) |
 | `seeder/seed-all.mjs` | `npm run seed:all` | Seluruh 8 kelompok koleksi berurutan | Total 32 dokumen terelasi |
-| `seeder/seed-fsm-schedule.mjs` | `npm run seed:fsm-schedule` | `labs` & `sessions` *(+ `--reset-non-users`)* | 4 lab resmi (`Lab B`, `Lab C`, `Lab D`, `Lab AP`) & 71 jadwal sesi praktikum FSM tanpa keterkaitan akun |
-| `seeder/assign-random-practicums.mjs` | `npm run seed:assign-practicums` | `sessions`, `labs`, & `users` *(+ `--seed <n>`)* | Pembagian acak 7 praktikum (1 per mata kuliah, bebas bentrok) berpasangan antara Asprak & Praktikan |
+| `seeder/seed-fsm-schedule.mjs` | `npm run seed:fsm-schedule` | `labs` & `sessions` *(+ `--reset-non-users`)* | 4 lab resmi (`Lab B`, `Lab C`, `Lab D`, `Lab AP`) & 36 jadwal sesi kelas tunggal (`A–F`, tanpa akhiran `2`) |
+| `seeder/assign-random-practicums.mjs` | `npm run seed:assign-practicums` | `sessions`, `labs`, & `users` *(+ `--prune-unassigned`)* | Pembagian 7 praktikum per kelas sesuai `user.kelas` praktikan & 1 kelas penuh (`A/B/C/D`) per Asprak |
 
 ## Flag CLI
 
