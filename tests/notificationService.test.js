@@ -46,6 +46,19 @@ describe('SRS-FT-13: Deteksi Event Notifikasi Sesi & Jadwal untuk Praktikan', ()
     expect(
       isSessionRelevantForStudent({ id: 's4', kelas: '', daftarPeserta: ['uid-d-1'] }, praktikanKelasD)
     ).toBe(true);
+    // Mendukung pembagian 7 kelas acak via daftarPesertaIds meski nama kelas sesi berbeda dari kelas profil
+    expect(
+      isSessionRelevantForStudent(
+        { id: 's5', kelas: 'C2', daftarPesertaIds: ['uid-d-1'] },
+        praktikanKelasD
+      )
+    ).toBe(true);
+    expect(
+      isSessionRelevantForStudent(
+        { id: 's6', kelas: 'D', daftarPesertaIds: ['uid-lain'] },
+        praktikanKelasD
+      )
+    ).toBe(false);
   });
 
   test('memicu session_opened saat sesi kelas cocok berubah dari DITUTUP ke DIBUKA', () => {
