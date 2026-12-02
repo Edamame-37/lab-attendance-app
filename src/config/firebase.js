@@ -18,28 +18,38 @@ import { Platform } from 'react-native';
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
- * Konfigurasi Firebase dari Environment Variables Expo (dengan nilai fallback terverifikasi)
+ * Konfigurasi Firebase dari Environment Variables Expo.
  */
 const firebaseConfig = {
-  apiKey:
-    process.env.EXPO_PUBLIC_FIREBASE_API_KEY ||
-    'AIzaSyCyxQ_Ihv6D2utM3cXsJM3vxYTc6rNTkFM',
-  authDomain:
-    process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ||
-    'ppk-mobile-praktikum.firebaseapp.com',
-  projectId:
-    process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'ppk-mobile-praktikum',
-  storageBucket:
-    process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET ||
-    'ppk-mobile-praktikum.firebasestorage.app',
-  messagingSenderId:
-    process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '568796656687',
-  appId:
-    process.env.EXPO_PUBLIC_FIREBASE_APP_ID ||
-    '1:568796656687:web:d70df7a80e463301fb82da',
-  measurementId:
-    process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID || 'G-L0N31JTMPE',
+  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
+  measurementId: process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
+
+const requiredFirebaseConfig = {
+  apiKey: 'EXPO_PUBLIC_FIREBASE_API_KEY',
+  authDomain: 'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN',
+  projectId: 'EXPO_PUBLIC_FIREBASE_PROJECT_ID',
+  storageBucket: 'EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET',
+  messagingSenderId: 'EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID',
+  appId: 'EXPO_PUBLIC_FIREBASE_APP_ID',
+};
+
+const missingFirebaseEnvironmentVariables = Object.entries(
+  requiredFirebaseConfig
+)
+  .filter(([configKey]) => !firebaseConfig[configKey])
+  .map(([, environmentVariable]) => environmentVariable);
+
+if (missingFirebaseEnvironmentVariables.length > 0) {
+  throw new Error(
+    `Konfigurasi Firebase belum lengkap: ${missingFirebaseEnvironmentVariables.join(', ')}`
+  );
+}
 
 /**
  * Singleton instance Firebase App untuk mencegah duplikasi instance saat Fast Refresh / HMR

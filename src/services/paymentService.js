@@ -6,8 +6,20 @@ import {
   where,
 } from 'firebase/firestore';
 
-const PAYMENT_API_URL =
-  process.env.EXPO_PUBLIC_PAYMENT_API_URL || 'http://localhost:4000';
+const PAYMENT_API_URL = process.env.EXPO_PUBLIC_PAYMENT_API_URL?.replace(
+  /\/+$/,
+  ''
+);
+
+function getPaymentApiUrl() {
+  if (!PAYMENT_API_URL) {
+    throw new Error(
+      'EXPO_PUBLIC_PAYMENT_API_URL belum dikonfigurasi untuk layanan pembayaran.'
+    );
+  }
+
+  return PAYMENT_API_URL;
+}
 
 // Mengambil Firebase ID Token.
 async function getAuthToken() {
@@ -24,7 +36,7 @@ async function getAuthToken() {
 async function paymentRequest(endpoint, options = {}) {
   const token = await getAuthToken();
 
-  const response = await fetch(`${PAYMENT_API_URL}${endpoint}`, {
+  const response = await fetch(`${getPaymentApiUrl()}${endpoint}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -125,7 +137,7 @@ export function subscribeStudentFinesRealtime(
 
 // Mengecek koneksi backend.
 export async function checkPaymentBackend() {
-  const response = await fetch(`${PAYMENT_API_URL}/health`);
+  const response = await fetch(`${getPaymentApiUrl()}/health`);
 
   if (!response.ok) {
     throw new Error('Payment backend tidak dapat dihubungi.');
