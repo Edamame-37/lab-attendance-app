@@ -45,7 +45,7 @@ const assertBulkType = (type) => {
 };
 
 const escapeCsvCell = (value) => {
-    const text = String(value ? ? '');
+    const text = String(value ?? '');
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
@@ -148,7 +148,7 @@ export const validateBulkRowData = (type, data) => {
     assertBulkType(type);
     const fields = BULK_FIELD_CONFIG[type];
     const missingFields = fields
-        .filter((field) => field.required && !String(data ? .[field.key] ? ? '').trim())
+        .filter((field) => field.required && !String(data?.[field.key] ?? '').trim())
         .map((field) => field.key);
     const invalidFields = getInvalidFields(fields, data || {});
 
@@ -161,7 +161,7 @@ export const validateBulkRowData = (type, data) => {
 
 export const parseBulkCsvText = (type, rawText) => {
     assertBulkType(type);
-    const cleanText = String(rawText ? ? '').replace(/^\uFEFF/, '').trim();
+    const cleanText = String(rawText ?? '').replace(/^\uFEFF/, '').trim();
     if (!cleanText) return [];
 
     const parsedRows = parseCsvRows(cleanText);
@@ -179,7 +179,7 @@ export const parseBulkCsvText = (type, rawText) => {
     return parsedRows.slice(1).map((values, rowIndex) => {
         const data = expectedHeaders.reduce((result, header) => {
             const sourceIndex = receivedHeaders.indexOf(header);
-            result[header] = sourceIndex >= 0 ? String(values[sourceIndex] ? ? '').trim() : '';
+            result[header] = sourceIndex >= 0 ? String(values[sourceIndex] ?? '').trim() : '';
             return result;
         }, {});
         const validation = validateBulkRowData(type, data);
