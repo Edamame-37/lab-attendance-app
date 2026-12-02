@@ -14,8 +14,9 @@ import { ScreenContainer } from '../../components/ScreenContainer';
 import DeviceConditionBanner from '../../components/common/DeviceConditionBanner';
 import LabActivitySheet from '../../components/maps/LabActivitySheet';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import useDevicePermissionsAndAlerts from '../../hooks/useDevicePermissionsAndAlerts';
-import { subscribeToSessions } from '../../services/firestoreService';
+import { filterSessionsForUser, subscribeToSessions } from '../../services/firestoreService';
 import { subscribeToLabs } from '../../services/labService';
 import { calculateDistanceMeters } from '../../services/locationService';
 
@@ -37,6 +38,9 @@ if (Platform.OS !== 'web') {
 export default function LabMapScreen() {
   const router = useRouter();
   const { tema } = useApp();
+  const { role, user, userProfile } = useAuth();
+  const currentUid = user?.uid || '';
+  const currentUserClass = userProfile?.kelas || '';
   const mapRef = useRef(null);
   const hasCenteredOnUserRef = useRef(false);
   const [labs, setLabs] = useState([]);
@@ -79,7 +83,14 @@ export default function LabMapScreen() {
 
     const unsubscribeSessions = subscribeToSessions(
       (updatedSessions) => {
-        setSessions(updatedSessions);
+        // Saring hanya jadwal yang sudah terbagi sesuai akun & peran aktif
+        setSessions(
+          filterSessionsForUser(updatedSessions, {
+            role,
+            uid: currentUid,
+            userClass: currentUserClass,
+          })
+        );
       },
       (err) => {
         console.error('Error subscribeToSessions in LabMapScreen:', err);
@@ -90,7 +101,7 @@ export default function LabMapScreen() {
       unsubscribeLabs();
       unsubscribeSessions();
     };
-  }, []);
+  }, [role, currentUid, currentUserClass]);
 
   const selectedLab = useMemo(
     () => labs.find((lab) => lab.id === selectedLabId) || null,
