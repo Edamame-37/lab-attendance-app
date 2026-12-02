@@ -397,3 +397,256 @@ flowchart LR
 - `google-services.json` adalah konfigurasi Firebase client Android, bukan service-account key.
 - Seeder dan skrip operasional harus dijalankan pada project/environment yang benar agar tidak mengubah data yang tidak dimaksudkan.
 - `.env` lokal, service-account JSON, private key, dan token rahasia tidak boleh di-commit.
+
+## 21. Peta Hit Firebase per Layer
+
+Bagian ini menunjukkan lokasi source yang benar-benar berinteraksi dengan Firebase. Nomor line mengikuti kondisi repository saat dokumen ini diperbarui dan dapat bergeser ketika source diedit.
+
+### 21.1 Legenda
+
+| Status | Arti |
+| --- | --- |
+| **Langsung** | File memanggil Firebase Client SDK, Firebase Admin SDK, Firestore REST API, atau Identity Toolkit REST API. |
+| **Akses instance** | File membaca instance Auth/Firestore, tetapi baris tersebut sendiri belum tentu menghasilkan request jaringan. |
+| **Tidak langsung** | File memanggil context, hook, atau service yang kemudian melakukan hit Firebase. |
+| **Tidak ada** | File tidak mengakses Firebase dan tidak menjadi jalur operasi Firebase. |
+
+### 21.2 Bootstrap Firebase dan layer fondasi
+
+| File dan line | Status | Operasi/target |
+| --- | --- | --- |
+| `src/config/firebase.js:57` | Langsung | `initializeApp(firebaseConfig)` membuat instance Firebase App. |
+| `src/config/firebase.js:66-74` | Langsung | Mengambil atau menginisialisasi Firebase Auth dengan persistence AsyncStorage. |
+| `src/config/firebase.js:80` | Langsung | `getFirestore(app)` membuat instance Cloud Firestore client. |
+| `src/domain/auth.ts` | Tidak ada | Hanya menjalankan aturan domain role dan profil. |
+| `src/types/index.ts` | Tidak ada | Hanya mendefinisikan kontrak tipe. |
+| `src/theme/index.ts` | Tidak ada | Hanya menyimpan token visual. |
+
+Semua service client yang mengimpor `auth` atau `db` menggunakan instance dari `src/config/firebase.js`.
+
+### 21.3 Layer routing dan navigasi
+
+| File dan line | Status | Operasi/target |
+| --- | --- | --- |
+| `src/app/(tabs)/presensi.tsx:69-74` | Langsung | Query dan `onSnapshot` koleksi `attendances` untuk praktikan aktif. |
+| `src/app/(tabs)/index.tsx:93` | Tidak langsung | Memanggil `subscribeToSessions`; hit Firestore berada di `src/services/firestoreService.js:1335-1360`. |
+| `src/app/(tabs)/profil.tsx:66` | Tidak langsung | Memanggil `syncUserPushToken`; write Firestore berada di `src/services/notificationService.js:622-637`. |
+| `src/app/sesi.tsx:98` | Tidak langsung | Memanggil `subscribeToLabs`; subscription berada di `src/services/labService.js:259-260`. |
+| `src/app/tagihan-denda.tsx:28` | Akses instance | Memanggil `getAuth()` untuk UID; data denda dipantau melalui `src/services/paymentService.js:119-124`. |
+| `src/app/riwayat-pembayaran.tsx:22-25` | Akses instance | Membaca Firebase Auth; transaksi dipantau melalui `src/services/paymentService.js:88-93`. |
+| `src/app/login.tsx`, `src/app/register.tsx` | Tidak langsung | Screen autentikasi memanggil `src/services/authService.js:96-231`. |
+| `src/app/presensi-lokasi.tsx` | Tidak langsung | `AttendanceCheckScreen` meneruskan operasi ke `firestoreService`. |
+| `src/app/pengajuan-izin.tsx`, `src/app/status-izin.tsx`, `src/app/review-izin.tsx` | Tidak langsung | Menggunakan `src/services/permissionService.js:75-247`. |
+| `src/app/peta-lab.tsx`, `src/app/lokasi-lab.tsx` | Tidak langsung | Menggunakan subscription/operasi pada `labService` dan `firestoreService`. |
+| `src/app/dashboard-aslab.tsx` | Tidak langsung | Merender `AslabDashboardScreen`, yang memiliki subscription Firestore langsung. |
+| `src/app/bulk-insert.tsx`, `src/app/transfer-lab.tsx` | Tidak langsung | Operasi bulk/transfer diteruskan ke `src/services/labService.js:353-555`. |
+| `src/app/_layout.tsx`, `src/app/(tabs)/_layout.tsx`, `src/app/+not-found.tsx`, `src/app/(tabs)/rekap.tsx` | Tidak ada langsung | Mengatur provider, navigator, guard, atau komposisi tampilan. |
+
+### 21.4 Layer screen dan feature
+
+| File dan line | Status | Operasi/target |
+| --- | --- | --- |
+| `src/screens/aslab/AslabDashboardScreen.js:68` | Tidak langsung | Subscription `labs` melalui `src/services/labService.js:259-260`. |
+| `src/screens/aslab/AslabDashboardScreen.js:79` | Tidak langsung | Subscription `sessions` melalui `src/services/firestoreService.js:1335-1360`. |
+| `src/screens/aslab/AslabDashboardScreen.js:104-105` | Langsung | Query dan `onSnapshot` seluruh koleksi `attendances`. |
+| `src/screens/praktikan/AttendanceCheckScreen.js:116` | Tidak langsung | Subscription sesi melalui `src/services/firestoreService.js:1335-1360`. |
+| `src/screens/praktikan/AttendanceCheckScreen.js:183` | Tidak langsung | Subscription presensi user melalui `src/services/firestoreService.js:1415-1416`. |
+| `src/screens/praktikan/AttendanceCheckScreen.js:250` | Tidak langsung | Submit presensi melalui `src/services/firestoreService.js:1091-1258`. |
+| `src/screens/praktikan/LeaveRequestScreen.js:71,203` | Tidak langsung | Subscription sesi dan submit izin melalui `firestoreService` serta `permissionService`. |
+| `src/screens/praktikan/LeaveStatusScreen.js` | Tidak langsung | Subscription `leave_requests` melalui `src/services/permissionService.js:158-163`. |
+| `src/screens/praktikan/FinePaymentScreen.js` | Tidak langsung | Membuat invoice melalui backend dan memantau Firestore lewat `paymentService`. |
+| `src/screens/praktikan/PaymentHistoryScreen.js` | Tidak langsung | Memantau `payment_transactions` melalui `src/services/paymentService.js:88-93`. |
+| `src/screens/asisten/LeaveReviewScreen.js:89` | Tidak langsung | Review izin melalui transaksi di `src/services/permissionService.js:243-247`. |
+| `src/screens/asisten/LabLocationManageScreen.js:46` | Tidak langsung | Subscription dan update `labs` melalui `labService`. |
+| `src/screens/aslab/BulkInsertScreen.js:67` | Tidak langsung | Subscription `labs`; penyimpanan bulk melalui `src/services/labService.js:353-405`. |
+| `src/screens/aslab/LabTransferScreen.js:36` | Tidak langsung | Subscription dan transaksi transfer melalui `src/services/labService.js:454-555`. |
+| `src/screens/maps/LabMapScreen.js:72-96` | Tidak langsung | Subscription `labs` dan `sessions` melalui service. |
+| `src/screens/auth/LoginScreen.js`, `src/screens/auth/RegisterScreen.js` | Tidak langsung | Menggunakan Firebase Auth/Firestore melalui `authService`. |
+| `src/features/rekap/RekapPresensiView.tsx` | Tidak langsung | Membaca sesi dan presensi melalui service/hook rekap. |
+
+### 21.5 Layer komponen UI
+
+Seluruh file pada `src/components/` berstatus **tidak ada hit Firebase langsung**. Komponen menerima data/callback dari screen atau membaca context. Contohnya:
+
+| File | Jalur tidak langsung |
+| --- | --- |
+| `src/components/navigation/RoleRouteGuard.tsx` | Membaca role dari `AuthContext`; listener Auth berada di `src/context/AuthContext.js:73`. |
+| `src/components/asisten/AttendanceRecapCard.js` | Menerima data presensi dari parent/feature. |
+| `src/components/aslab/BulkStagingList.js` | Menyunting staging lokal; write dilakukan oleh `BulkInsertScreen` melalui `labService`. |
+| `src/components/AppHeader.tsx` | Membaca state auth/context tanpa menjalankan query Firestore. |
+| Komponen common, attendance, dan maps lainnya | Hanya presentasi dan callback; tidak mengimpor Firebase SDK. |
+
+### 21.6 Layer context dan hooks
+
+| File dan line | Status | Operasi/target |
+| --- | --- | --- |
+| `src/context/AuthContext.js:73` | Langsung | `onAuthStateChanged` berlangganan perubahan sesi Firebase Auth. |
+| `src/context/AuthContext.js` melalui `getUserProfile` | Tidak langsung | Profil `users/{uid}` dibaca di `src/services/authService.js:184-185`. |
+| `src/context/AppContext.tsx` | Tidak ada langsung | Mengolah state pengguna/theme dari `AuthContext`. |
+| `src/hooks/useAttendance.js:46-92` | Tidak langsung | Subscription `sessions` dan `attendances` melalui `firestoreService`. |
+| `src/hooks/useAttendance.js:203` | Tidak langsung | Submit presensi melalui `src/services/firestoreService.js:1091-1258`. |
+| `src/hooks/useActivityNotifications.js:278` | Tidak langsung | Menulis push token melalui `src/services/notificationService.js:622-637`. |
+| `src/hooks/useActivityNotifications.js:358-479` | Tidak langsung | Subscription `sessions` dan `labs` melalui service. |
+| `src/hooks/useFinePaymentNotifications.js` | Akses instance/tidak langsung | Membaca Auth instance dan subscription denda melalui `src/services/paymentService.js:119-124`. |
+| `src/hooks/useDevicePermissionsAndAlerts.js` | Tidak ada | Mengakses API perangkat Expo/NetInfo, bukan Firebase. |
+
+### 21.7 Layer service aplikasi
+
+#### Firebase Authentication dan profil
+
+| File dan line | Operasi | Target |
+| --- | --- | --- |
+| `src/services/authService.js:96` | `createUserWithEmailAndPassword` | Firebase Authentication. |
+| `src/services/authService.js:122` | `setDoc` | Membuat `users/{uid}`. |
+| `src/services/authService.js:154` | `signInWithEmailAndPassword` | Firebase Authentication. |
+| `src/services/authService.js:184-185` | `getDoc` | Membaca `users/{uid}`. |
+| `src/services/authService.js:230-231` | `updateDoc` | Memperbarui `users/{uid}`. |
+
+#### Sesi dan presensi
+
+| File dan line | Operasi | Target |
+| --- | --- | --- |
+| `src/services/firestoreService.js:328-352` | `getDocs`/`getDoc` | Membaca koleksi/dokumen `sessions`. |
+| `src/services/firestoreService.js:464` | `addDoc` | Membuat sesi baru. |
+| `src/services/firestoreService.js:627-647` | `getDoc`/`updateDoc` | Memperbarui sesi. |
+| `src/services/firestoreService.js:680-681` | `deleteDoc` | Menghapus sesi. |
+| `src/services/firestoreService.js:697-721` | `getDoc`/`updateDoc` | Membuka sesi. |
+| `src/services/firestoreService.js:766-845` | `getDoc`/`getDocs`/`setDoc` | Mencatat peserta tidak hadir dan membaca izin/presensi. |
+| `src/services/firestoreService.js:908-998` | `updateDoc` | Auto-close atau menutup sesi. |
+| `src/services/firestoreService.js:1045-1058` | `getDoc`/`getDocs` | Memeriksa presensi yang sudah ada. |
+| `src/services/firestoreService.js:1091-1258` | `getDoc`/`setDoc` | Validasi sesi/lab dan submit `attendances`. |
+| `src/services/firestoreService.js:1311-1315` | `getDocs` | Riwayat presensi praktikan. |
+| `src/services/firestoreService.js:1335-1416` | `onSnapshot` | Subscription sesi dan presensi realtime. |
+
+#### Laboratorium
+
+| File dan line | Operasi | Target |
+| --- | --- | --- |
+| `src/services/labService.js:246` | `getDocs` | Membaca koleksi `labs`. |
+| `src/services/labService.js:255` | `getDoc` | Membaca satu dokumen lab. |
+| `src/services/labService.js:259-260` | `onSnapshot` | Subscription seluruh lab. |
+| `src/services/labService.js:274` | `addDoc` | Membuat lab. |
+| `src/services/labService.js:293` | `updateDoc` | Memperbarui lab. |
+| `src/services/labService.js:305-316` | `getDocs`/`updateDoc` | Mengecek sesi aktif sebelum mengubah status lab. |
+| `src/services/labService.js:353-355` | `writeBatch` | Bulk create lab. |
+| `src/services/labService.js:388-405` | `runTransaction` | Bulk assignment anggota lab. |
+| `src/services/labService.js:454-493` | `runTransaction` | Transfer praktikan antar-lab. |
+| `src/services/labService.js:509-555` | `runTransaction` | Transfer Asprak/Aslab antar-lab. |
+
+#### Izin, denda, pembayaran, dan notifikasi
+
+| File dan line | Operasi | Target |
+| --- | --- | --- |
+| `src/services/permissionService.js:75-98` | `runTransaction` | Membuat `leave_requests`. |
+| `src/services/permissionService.js:158-196` | `onSnapshot` | Subscription izin praktikan/seluruh izin. |
+| `src/services/permissionService.js:243-247` | `runTransaction` | Review pengajuan izin. |
+| `src/services/fineService.js:290-348` | `getDoc`/`setDoc` | Membaca izin dan membuat `fines`. |
+| `src/services/fineService.js:386-425` | `onSnapshot` | Subscription denda praktikan/seluruh denda. |
+| `src/services/paymentService.js:32` | Auth token | Mengambil Firebase ID token untuk backend. |
+| `src/services/paymentService.js:88-93` | `onSnapshot` | Subscription `payment_transactions`. |
+| `src/services/paymentService.js:119-124` | `onSnapshot` | Subscription `fines`. |
+| `src/services/notificationService.js:622-637` | `setDoc` | Menyimpan token pada `users/{uid}/push_tokens` dan `device_push_tokens`. |
+| `src/services/notificationService.js:685-686` | `deleteDoc` | Menghapus token dari kedua lokasi. |
+| `src/services/remotePushDispatch.js:160-225` | `getDoc`/`getDocs` | Membaca token, sesi, lab, atau izin untuk menentukan penerima. |
+| `src/services/remotePushDispatch.js:267-284` | `getDoc` | Melengkapi payload sesi/izin sebelum push. |
+
+Service tanpa hit Firebase langsung adalah `aiService.js`, `aslabDashboardService.js`, `bulkTemplateService.js`, dan `locationService.js`. Service tersebut bekerja pada data lokal atau menerima data dari caller.
+
+### 21.8 Layer AI lokal
+
+`ai/model-edom.json` dan `ai/sentiment.js` berstatus **tidak ada hit Firebase**. Keduanya diproses lokal melalui `src/services/aiService.js`.
+
+### 21.9 Layer backend
+
+| File dan line | Status | Operasi/target |
+| --- | --- | --- |
+| `backend/src/firebaseAdmin.js:1-22` | Langsung | Inisialisasi Firebase Admin, Auth, dan Firestore dengan credential backend. |
+| `backend/src/server.js:24-25` | Langsung | Membuat reference `fines` dan `payment_transactions`. |
+| `backend/src/server.js:44` | Langsung | `verifyIdToken` melalui Firebase Admin Auth. |
+| `backend/src/server.js:59` | Langsung | Membaca profil `users/{uid}`. |
+| `backend/src/server.js:81-130` | Langsung | Transaction sinkronisasi `payment_transactions` dan `fines`. |
+| `backend/src/server.js:181-238` | Langsung | Membaca denda lalu menulis transaksi pembayaran/invoice. |
+| `backend/src/server.js:262` | Langsung | Membaca status transaksi pembayaran. |
+| `backend/src/server.js:323` | Langsung | Membaca users untuk menentukan target kelas. |
+| `backend/src/server.js:362-454` | Langsung | Membaca `sessions`, `leave_requests`, `labs`, dan `fines` untuk remote push. |
+| `backend/src/pushClient.js:133-135` | Langsung | Membaca subcollection `users/{uid}/push_tokens`. |
+| `backend/src/xenditClient.js` | Tidak ada Firebase | Hanya mengakses Xendit API. |
+
+`backend/package.json`, `backend/package-lock.json`, dan `backend/.env.example` hanya mendukung instalasi/konfigurasi dan tidak melakukan hit saat dibaca.
+
+### 21.10 Layer seeder
+
+| File dan line | Status | Operasi/target |
+| --- | --- | --- |
+| `seeder/lib/firestoreClient.mjs:81` | Langsung | Membentuk endpoint Firestore REST. |
+| `seeder/lib/firestoreClient.mjs:165` | Langsung | Request REST baca/tulis/hapus dokumen Firestore. |
+| `seeder/lib/firestoreClient.mjs:200-223` | Langsung | Lookup dan pembuatan akun melalui Identity Toolkit REST. |
+| `seeder/assign-random-practicums.mjs:80-113` | Langsung | Membaca, patch, atau menghapus dokumen lewat Firestore REST. |
+| `seeder/assign-random-practicums.mjs:298-365` | Langsung | Memperbarui `sessions`, `labs`, dan `users.assignedLabIds`. |
+| `seeder/seed-fsm-schedule.mjs:336-374` | Langsung | Membaca/menghapus dokumen Firestore saat purge jadwal. |
+| `seeder/seed-fsm-schedule.mjs:409-417` | Tidak langsung | Menulis lab/sesi melalui `applySeedRecords`. |
+| `seeder/seed-users.mjs:41` | Tidak langsung | Menulis user melalui `applySeedRecords`; Auth dibuat lewat Identity Toolkit bila diminta. |
+| `seeder/seed-labs.mjs:13` | Tidak langsung | Menulis koleksi `labs`. |
+| `seeder/seed-sessions.mjs:13` | Tidak langsung | Menulis koleksi `sessions`. |
+| `seeder/seed-attendances.mjs:13` | Tidak langsung | Menulis koleksi `attendances`. |
+| `seeder/seed-leave-requests.mjs:13` | Tidak langsung | Menulis koleksi `leave_requests`. |
+| `seeder/seed-fines.mjs:13` | Tidak langsung | Menulis koleksi `fines`. |
+| `seeder/seed-payment-transactions.mjs:13` | Tidak langsung | Menulis koleksi `payment_transactions`. |
+| `seeder/seed-push-tokens.mjs:13` | Tidak langsung | Menulis data push token. |
+| `seeder/seed-all.mjs` | Tidak langsung | Mengorkestrasi seluruh seeder di atas. |
+| `seeder/lib/seedFixtures.mjs` | Tidak ada | Hanya membentuk object fixture sebelum dikirim oleh client. |
+
+### 21.11 Layer skrip operasional
+
+| File dan line | Status | Operasi/target |
+| --- | --- | --- |
+| `scripts/audit-session-labs.mjs:29-30` | Langsung | Firebase Admin membaca koleksi `labs` dan `sessions`. |
+| `scripts/migrate-user-roles.mjs:31` | Langsung | Firebase Admin membaca koleksi `users`. |
+| `scripts/migrate-user-roles.mjs:60` | Langsung | Memperbarui struktur role user. |
+| `scripts/broadcast-dummy-notifications.mjs:19,188` | Langsung | Membentuk dan memakai endpoint Firestore REST. |
+| `scripts/broadcast-dummy-notifications.mjs:41,51,188,215-264` | Langsung | Membaca/menulis data pendukung melalui REST. |
+| `scripts/broadcast-dummy-notifications.mjs:71` | Bukan Firebase | Mengirim pesan ke Expo Push API. |
+
+### 21.12 Layer infrastruktur Firebase
+
+| File dan line | Peran terhadap hit Firebase |
+| --- | --- |
+| `firestore.rules:732-768` | Mengotorisasi operasi client pada koleksi `labs`. |
+| `firestore.rules:771-819` | Mengotorisasi create/update/delete pada `sessions`. |
+| `firestore.rules:822` dan seterusnya | Mengotorisasi akses `attendances`, izin, denda, pembayaran, dan token. |
+| `firestore.indexes.json` | Menyediakan index yang diperlukan query Firestore; tidak melakukan request sendiri. |
+| `firebase.json` dan `.firebaserc` | Mengarahkan Firebase CLI ke rules/index/project; tidak melakukan request saat aplikasi berjalan. |
+| `google-services.json` | Konfigurasi Firebase Android client; tidak melakukan query sendiri. |
+
+### 21.13 Layer build, asset, test, dan dokumentasi
+
+| Layer/file | Status Firebase |
+| --- | --- |
+| `app.json`, `app.config.js`, `eas.json` | Tidak ada hit Firebase; hanya konfigurasi build. |
+| `package.json`, lockfile, TypeScript, ESLint, dan Jest config | Tidak ada hit runtime. |
+| Seluruh `assets/` | Tidak ada hit Firebase. |
+| `tests/labServiceOperations.test.js:12-14` | Firebase dimock; tidak ada request jaringan. |
+| `tests/permissionService.test.js:1-18` | Firestore dan config Firebase dimock; tidak ada request jaringan. |
+| Test lainnya | Menjalankan unit test atau mock service; tidak ditujukan mengakses project Firebase nyata. |
+| Seluruh dokumentasi Markdown dan `LICENSE` | Tidak ada hit Firebase. |
+
+### 21.14 Ringkasan jalur hit Firebase
+
+```mermaid
+flowchart LR
+    Route["Route/Screen"] --> Context["Context & Hooks"]
+    Route --> Service["Client Services"]
+    Context --> Service
+    Service --> ClientSDK["Firebase Client SDK"]
+    ClientSDK --> Auth["Firebase Auth"]
+    ClientSDK --> Firestore["Cloud Firestore"]
+
+    Mobile["Mobile App"] --> Backend["Express Backend"]
+    Backend --> AdminSDK["Firebase Admin SDK"]
+    AdminSDK --> Auth
+    AdminSDK --> Firestore
+
+    Seeder["Seeder/Scripts"] --> Rest["Firestore & Identity Toolkit REST"]
+    Rest --> Auth
+    Rest --> Firestore
+```
