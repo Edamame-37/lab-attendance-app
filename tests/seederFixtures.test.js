@@ -37,6 +37,10 @@ const loadSeederSnapshot = () => {
 
   const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
     encoding: 'utf8',
+    env: {
+      ...process.env,
+      SEED_DEFAULT_PASSWORD: 'test-only-seed-password',
+    },
   });
   return JSON.parse(output);
 };

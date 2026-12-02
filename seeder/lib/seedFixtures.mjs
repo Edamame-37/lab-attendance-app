@@ -15,6 +15,7 @@
  * disusun 100% selaras dengan kontrak `firestore.rules` dan `src/types/index.ts`.
  */
 
+import 'dotenv/config';
 import { geoPoint, timestamp } from './firestoreClient.mjs';
 
 /**
@@ -57,6 +58,18 @@ export const SEED_IDS = {
  */
 const tsWib = (isoWib) => timestamp(new Date(isoWib));
 
+const getSeedDefaultPassword = () => {
+  const password = process.env.SEED_DEFAULT_PASSWORD;
+
+  if (!password?.trim()) {
+    throw new Error(
+      'SEED_DEFAULT_PASSWORD belum dikonfigurasi. Tambahkan variabel tersebut ke .env.'
+    );
+  }
+
+  return password;
+};
+
 /**
  * 1. Fixture koleksi `users` (Aslab, Asprak, 3 Praktikan kelas A & 2 Praktikan kelas B).
  * Menambahkan Praktikan A3 & B2 agar setiap sesi selesai memuat variasi lengkap:
@@ -64,10 +77,11 @@ const tsWib = (isoWib) => timestamp(new Date(isoWib));
  */
 export const buildUserRecords = () => {
   const createdAt = tsWib('2026-11-30T08:00:00+07:00');
+  const seedDefaultPassword = getSeedDefaultPassword();
   const users = [
     {
       id: SEED_IDS.users.aslab,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.aslab,
         email: 'seed.aslab@praktikum.test',
@@ -84,7 +98,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.asprak,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.asprak,
         email: 'seed.asprak@praktikum.test',
@@ -101,7 +115,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanA1,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanA1,
         email: 'seed.praktikan.a1@praktikum.test',
@@ -118,7 +132,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanA2,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanA2,
         email: 'seed.praktikan.a2@praktikum.test',
@@ -135,7 +149,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanA3,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanA3,
         email: 'seed.praktikan.a3@praktikum.test',
@@ -152,7 +166,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanB1,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanB1,
         email: 'seed.praktikan.b1@praktikum.test',
@@ -169,7 +183,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanB2,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanB2,
         email: 'seed.praktikan.b2@praktikum.test',
