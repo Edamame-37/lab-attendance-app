@@ -8,7 +8,8 @@
  *   (`labs`, `sessions`, `attendances`, `leave_requests`, `fines`, `payment_transactions`),
  *   sambil MEMPERTAHANKAN seluruh dokumen `users` (akun), `users/{uid}/push_tokens`,
  *   dan `device_push_tokens`.
- * - Memasukkan 4 dokumen `labs` (`lab-b`, `lab-c`, `lab-d`, `lab-ap`) dan 71 dokumen `sessions`
+ * - Memasukkan 4 dokumen `labs` (`lab-b`, `lab-c`, `lab-d`, `lab-ap`) dan 36 dokumen `sessions`
+ *   kelas tunggal (`A`–`F`, hasil penghapusan seluruh kelas akhiran `2` dan normalisasi `*1 -> huruf tunggal`)
  *   dari 7 mata kuliah praktikum tanpa keterkaitan ke praktikan maupun asprak
  *   (`asprakIds: []`, `studentIds: []`, `asistenId: ''`, `daftarPeserta: []`).
  * - Mendukung `--dry-run` (pratinjau tanpa menulis/menghapus) dan `--overwrite`.
@@ -136,90 +137,57 @@ const TIME_SLOTS = {
 };
 
 /**
- * Matriks 71 entri jadwal lengkap sesuai Gambar 1.
+ * Matriks 36 entri jadwal bersih kelas tunggal (`A`–`F`) sesuai Gambar 1:
+ * - Seluruh kelas akhiran `2` (`A2`, `B2`, `C2`, `D2`, `E2`, `F2`) telah dihapus.
+ * - Seluruh kelas akhiran `1` (`A1`–`F1`) telah diubah menjadi huruf tunggal (`A`–`F`).
  * Format tuple: [slotNumber, labCodeShort, hari, namaPraktikum, kelas]
  */
 const RAW_SCHEDULE_ENTRIES = [
   // Slot 1: 08:00-10:00 (Jumat: 07:40-09:40)
-  [1, 'B', 'Senin', 'Dasar Pemrograman', 'A1'],
-  [1, 'C', 'Senin', 'Dasar Pemrograman', 'A2'],
-  [1, 'D', 'Senin', 'Dasar Sistem', 'F1'],
-  [1, 'AP', 'Senin', 'Dasar Sistem', 'F2'],
-  [1, 'B', 'Selasa', 'Dasar Sistem', 'E1'],
-  [1, 'C', 'Selasa', 'Dasar Sistem', 'E2'],
-  [1, 'D', 'Selasa', 'Dasar Pemrograman', 'C1'],
-  [1, 'B', 'Rabu', 'Struktur Data', 'E1'],
-  [1, 'C', 'Rabu', 'Struktur Data', 'E2'],
-  [1, 'D', 'Rabu', 'Basis Data', 'C1'],
-  [1, 'AP', 'Rabu', 'Basis Data', 'C2'],
-  [1, 'B', 'Kamis', 'Struktur Data', 'A1'],
-  [1, 'C', 'Kamis', 'Struktur Data', 'A2'],
-  [1, 'D', 'Kamis', 'Struktur Data', 'B2'],
-  [1, 'AP', 'Kamis', 'Basis Data', 'E1'],
-  [1, 'B', 'Jumat', 'Pembelajaran Mesin', 'A1'],
-  [1, 'C', 'Jumat', 'Sistem Operasi', 'D1'],
-  [1, 'D', 'Jumat', 'Pengembangan Platform Khusus', 'C2'],
-  [1, 'AP', 'Jumat', 'Pengembangan Platform Khusus', 'B1'],
+  [1, 'B', 'Senin', 'Dasar Pemrograman', 'A'],
+  [1, 'D', 'Senin', 'Dasar Sistem', 'F'],
+  [1, 'B', 'Selasa', 'Dasar Sistem', 'E'],
+  [1, 'D', 'Selasa', 'Dasar Pemrograman', 'C'],
+  [1, 'B', 'Rabu', 'Struktur Data', 'E'],
+  [1, 'D', 'Rabu', 'Basis Data', 'C'],
+  [1, 'B', 'Kamis', 'Struktur Data', 'A'],
+  [1, 'AP', 'Kamis', 'Basis Data', 'E'],
+  [1, 'B', 'Jumat', 'Pembelajaran Mesin', 'A'],
+  [1, 'C', 'Jumat', 'Sistem Operasi', 'D'],
+  [1, 'AP', 'Jumat', 'Pengembangan Platform Khusus', 'B'],
 
   // Slot 2: 10:10-12:10 (Jumat: 09:40-11:40)
-  [2, 'B', 'Senin', 'Dasar Sistem', 'A1'],
-  [2, 'C', 'Senin', 'Dasar Sistem', 'A2'],
-  [2, 'D', 'Senin', 'Pembelajaran Mesin', 'B1'],
-  [2, 'AP', 'Senin', 'Pembelajaran Mesin', 'B2'],
-  [2, 'B', 'Selasa', 'Struktur Data', 'D1'],
-  [2, 'C', 'Selasa', 'Struktur Data', 'D2'],
-  [2, 'D', 'Selasa', 'Dasar Pemrograman', 'C2'],
-  [2, 'AP', 'Selasa', 'Pembelajaran Mesin', 'D1'],
-  [2, 'B', 'Rabu', 'Pembelajaran Mesin', 'C2'],
-  [2, 'C', 'Rabu', 'Pengembangan Platform Khusus', 'D1'],
-  [2, 'D', 'Rabu', 'Pengembangan Platform Khusus', 'A1'],
-  [2, 'B', 'Kamis', 'Pembelajaran Mesin', 'C1'],
-  [2, 'C', 'Kamis', 'Sistem Operasi', 'B1'],
-  [2, 'D', 'Kamis', 'Pengembangan Platform Khusus', 'A2'],
-  [2, 'B', 'Jumat', 'Dasar Sistem', 'D1'],
-  [2, 'C', 'Jumat', 'Sistem Operasi', 'C2'],
-  [2, 'D', 'Jumat', 'Dasar Pemrograman', 'E1'],
-  [2, 'AP', 'Jumat', 'Pembelajaran Mesin', 'D2'],
+  [2, 'B', 'Senin', 'Dasar Sistem', 'A'],
+  [2, 'D', 'Senin', 'Pembelajaran Mesin', 'B'],
+  [2, 'B', 'Selasa', 'Struktur Data', 'D'],
+  [2, 'AP', 'Selasa', 'Pembelajaran Mesin', 'D'],
+  [2, 'C', 'Rabu', 'Pengembangan Platform Khusus', 'D'],
+  [2, 'D', 'Rabu', 'Pengembangan Platform Khusus', 'A'],
+  [2, 'B', 'Kamis', 'Pembelajaran Mesin', 'C'],
+  [2, 'C', 'Kamis', 'Sistem Operasi', 'B'],
+  [2, 'B', 'Jumat', 'Dasar Sistem', 'D'],
+  [2, 'D', 'Jumat', 'Dasar Pemrograman', 'E'],
 
   // Slot 3: 13:00-15:00 (Jumat: 13:20-15:20)
-  [3, 'B', 'Senin', 'Dasar Pemrograman', 'B1'],
-  [3, 'C', 'Senin', 'Dasar Pemrograman', 'B2'],
-  [3, 'D', 'Senin', 'Dasar Pemrograman', 'D1'],
-  [3, 'B', 'Selasa', 'Basis Data', 'D1'],
-  [3, 'C', 'Selasa', 'Basis Data', 'D2'],
-  [3, 'D', 'Selasa', 'Struktur Data', 'C2'],
-  [3, 'B', 'Rabu', 'Basis Data', 'A1'],
-  [3, 'C', 'Rabu', 'Basis Data', 'A2'],
-  [3, 'AP', 'Rabu', 'Basis Data', 'E2'],
-  [3, 'B', 'Kamis', 'Dasar Pemrograman', 'F1'],
-  [3, 'C', 'Kamis', 'Dasar Pemrograman', 'F2'],
-  [3, 'D', 'Kamis', 'Struktur Data', 'B1'],
-  [3, 'AP', 'Kamis', 'Dasar Sistem', 'B2'],
-  [3, 'B', 'Jumat', 'Sistem Operasi', 'B2'],
-  [3, 'C', 'Jumat', 'Dasar Pemrograman', 'E2'],
-  [3, 'D', 'Jumat', 'Sistem Operasi', 'D2'],
+  [3, 'B', 'Senin', 'Dasar Pemrograman', 'B'],
+  [3, 'D', 'Senin', 'Dasar Pemrograman', 'D'],
+  [3, 'B', 'Selasa', 'Basis Data', 'D'],
+  [3, 'B', 'Rabu', 'Basis Data', 'A'],
+  [3, 'B', 'Kamis', 'Dasar Pemrograman', 'F'],
+  [3, 'D', 'Kamis', 'Struktur Data', 'B'],
 
   // Slot 4: 15:40-17:40 (Senin-Jumat sama)
-  [4, 'B', 'Senin', 'Sistem Operasi', 'E1'],
-  [4, 'C', 'Senin', 'Struktur Data', 'C1'],
-  [4, 'D', 'Senin', 'Dasar Pemrograman', 'D2'],
-  [4, 'AP', 'Senin', 'Sistem Operasi', 'E2'],
-  [4, 'B', 'Selasa', 'Basis Data', 'B1'],
-  [4, 'C', 'Selasa', 'Basis Data', 'B2'],
-  [4, 'B', 'Rabu', 'Basis Data', 'F1'],
-  [4, 'C', 'Rabu', 'Dasar Sistem', 'B1'],
-  [4, 'D', 'Rabu', 'Pengembangan Platform Khusus', 'D2'],
-  [4, 'B', 'Kamis', 'Dasar Sistem', 'C1'],
-  [4, 'C', 'Kamis', 'Dasar Sistem', 'D2'],
-  [4, 'D', 'Kamis', 'Dasar Sistem', 'C2'],
-  [4, 'AP', 'Kamis', 'Sistem Operasi', 'C1'],
-  [4, 'B', 'Jumat', 'Sistem Operasi', 'A1'],
-  [4, 'C', 'Jumat', 'Sistem Operasi', 'A2'],
-  [4, 'D', 'Jumat', 'Pembelajaran Mesin', 'A2'],
+  [4, 'B', 'Senin', 'Sistem Operasi', 'E'],
+  [4, 'C', 'Senin', 'Struktur Data', 'C'],
+  [4, 'B', 'Selasa', 'Basis Data', 'B'],
+  [4, 'B', 'Rabu', 'Basis Data', 'F'],
+  [4, 'C', 'Rabu', 'Dasar Sistem', 'B'],
+  [4, 'B', 'Kamis', 'Dasar Sistem', 'C'],
+  [4, 'AP', 'Kamis', 'Sistem Operasi', 'C'],
+  [4, 'B', 'Jumat', 'Sistem Operasi', 'A'],
 
   // Slot 5: 18:15-20:15 (Lab AP tidak tersedia)
-  [5, 'C', 'Rabu', 'Pengembangan Platform Khusus', 'C1'],
-  [5, 'D', 'Rabu', 'Pengembangan Platform Khusus', 'B2'],
+  [5, 'C', 'Rabu', 'Pengembangan Platform Khusus', 'C'],
 ];
 
 const LAB_ID_BY_SHORT = {
@@ -437,7 +405,7 @@ export const runSeedFsmSchedule = async (argv = process.argv) => {
   const labRecords = buildFsmLabRecords(now);
   const sessionRecords = buildFsmSessionRecords(now);
 
-  console.log('--- Langkah 2: Memasukkan 4 Laboratorium & 71 Jadwal Sesi Praktikum ---');
+  console.log(`--- Langkah 2: Memasukkan ${labRecords.length} Laboratorium & ${sessionRecords.length} Jadwal Sesi Praktikum ---`);
   await applySeedRecords({
     label: 'labs',
     records: labRecords,
