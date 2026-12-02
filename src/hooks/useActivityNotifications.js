@@ -38,7 +38,9 @@ const cleanText = (value) => String(value ?? '').trim();
 
 /**
  * Menentukan apakah sebuah sesi relevan untuk praktikan tertentu (SRS-FT-13):
- * cocok berdasarkan kelas praktikan atau UID/NIM terdaftar pada daftarPeserta.
+ * memprioritaskan keterdaftaran eksplisit pada `daftarPesertaIds` / `daftarPeserta`
+ * (mendukung pembagian 7 kelas acak lintas praktikum), dengan fallback kecocokan kelas
+ * apabila daftar peserta belum didefinisikan.
  *
  * @param {Object|null|undefined} session - Dokumen sesi praktikum
  * @param {Object|null|undefined} studentProfile - Profil praktikan aktif
@@ -52,24 +54,35 @@ export const isSessionRelevantForStudent = (session, studentProfile) => {
   const studentClass = cleanText(studentProfile.kelas).toLowerCase();
   const sessionClass = cleanText(session.kelas).toLowerCase();
 
-  // Jika kelas sesi didefinisikan, cocokkan kelas secara eksak (case-insensitive)
-  if (sessionClass) {
-    return Boolean(studentClass && studentClass === sessionClass);
+  const hasExplicitIds =
+    Array.isArray(session.daftarPesertaIds) && session.daftarPesertaIds.length > 0;
+  const hasExplicitEntries =
+    Array.isArray(session.daftarPeserta) && session.daftarPeserta.length > 0;
+
+  if (hasExplicitIds || hasExplicitEntries) {
+    const matchedById =
+      hasExplicitIds && Boolean(studentUid && session.daftarPesertaIds.includes(studentUid));
+    if (matchedById) return true;
+
+    if (hasExplicitEntries) {
+      return session.daftarPeserta.some((entry) => {
+        if (typeof entry === 'string') {
+          return (studentUid && entry === studentUid) || (studentNim && entry === studentNim);
+        }
+        const entryUid = cleanText(entry?.uid || entry?.studentId || entry?.id);
+        const entryNim = cleanText(entry?.nim || entry?.nomorInduk);
+        return Boolean(
+          (studentUid && entryUid === studentUid) ||
+          (studentNim && entryNim === studentNim)
+        );
+      });
+    }
+    return false;
   }
 
-  // Fallback jika sesi tanpa kelas: periksa keterdaftaran di daftarPeserta
-  if (Array.isArray(session.daftarPeserta) && session.daftarPeserta.length > 0) {
-    return session.daftarPeserta.some((entry) => {
-      if (typeof entry === 'string') {
-        return entry === studentUid || (studentNim && entry === studentNim);
-      }
-      const entryUid = cleanText(entry?.uid || entry?.studentId || entry?.id);
-      const entryNim = cleanText(entry?.nim || entry?.nomorInduk);
-      return Boolean(
-        (studentUid && entryUid === studentUid) ||
-        (studentNim && entryNim === studentNim)
-      );
-    });
+  // Fallback jika sesi tidak memiliki daftar peserta eksplisit: cocokkan kelas (case-insensitive)
+  if (sessionClass) {
+    return Boolean(studentClass && studentClass === sessionClass);
   }
 
   return false;
