@@ -191,6 +191,64 @@ export const selectAbsentCandidatesForSession = ({
 };
 
 /**
+ * Memeriksa apakah sebuah sesi praktikum sudah terbagi/ditugaskan ke Asprak atau Praktikan.
+ * Sesi kosong (belum memiliki asistenId maupun peserta terdaftar) disaring agar tidak masuk ke tampilan sistem.
+ *
+ * @param {Object|null|undefined} sessionData
+ * @returns {boolean}
+ */
+export const isSessionAssigned = (sessionData) => {
+  if (!sessionData) return false;
+  const hasAsprak = typeof sessionData.asistenId === 'string' && sessionData.asistenId.trim().length > 0;
+  const hasPesertaIds =
+    Array.isArray(sessionData.daftarPesertaIds) && sessionData.daftarPesertaIds.length > 0;
+  const hasPeserta =
+    Array.isArray(sessionData.daftarPeserta) && sessionData.daftarPeserta.length > 0;
+  return Boolean(hasAsprak || hasPesertaIds || hasPeserta);
+};
+
+/**
+ * Memeriksa apakah seorang praktikan berhak mengikuti/presensi pada sesi tertentu.
+ * Selaras dengan `isPraktikanEnrolledInSession` pada firestore.rules:
+ * - Jika sesi memiliki daftar peserta eksplisit (`daftarPesertaIds` atau `daftarPeserta`),
+ *   praktikan lolos jika UID-nya tercantum di dalamnya (mendukung penugasan kelas acak lintas praktikum).
+ * - Jika daftar peserta kosong, fallback memeriksa kesesuaian `kelas` akun dengan `session.kelas`.
+ *
+ * @param {Object|null|undefined} sessionData - Dokumen sesi praktikum
+ * @param {string|null|undefined} studentId - UID praktikan
+ * @param {string|null|undefined} [studentClass=''] - Kelas profil praktikan
+ * @returns {boolean}
+ */
+export const isStudentEnrolledInSession = (sessionData, studentId, studentClass = '') => {
+  if (!sessionData) return false;
+  const cleanUid = String(studentId || '').trim();
+
+  const enrolledIds = new Set();
+  if (Array.isArray(sessionData.daftarPesertaIds)) {
+    sessionData.daftarPesertaIds.forEach((id) => {
+      if (typeof id === 'string' && id.trim()) enrolledIds.add(id.trim());
+    });
+  }
+  if (Array.isArray(sessionData.daftarPeserta)) {
+    sessionData.daftarPeserta.forEach((entry) => {
+      const uid =
+        typeof entry === 'string'
+          ? entry.trim()
+          : String(entry?.uid || entry?.studentId || '').trim();
+      if (uid) enrolledIds.add(uid);
+    });
+  }
+
+  if (enrolledIds.size > 0) {
+    return Boolean(cleanUid && enrolledIds.has(cleanUid));
+  }
+
+  const cleanStudentClass = String(studentClass || '').trim();
+  const cleanSessionClass = String(sessionData.kelas || '').trim();
+  return !cleanSessionClass || !cleanStudentClass || cleanSessionClass === cleanStudentClass;
+};
+
+/**
  * Memeriksa apakah akun Asprak/Asisten berhak mengelola sesi pada laboratorium tertentu.
  * Selaras dengan fungsi canManageSessionLab pada firestore.rules:
  * laboratorium harus aktif dan asprakIds kosong atau memuat UID pengguna.
@@ -357,6 +415,17 @@ export const createSession = async (sessionData) => {
         : (selectedLab.studentMembers || []).filter(
             (member) => !member.kelas || member.kelas === sessionData.kelas.trim()
           );
+    const defaultPesertaIds = [
+      ...new Set(
+        defaultPeserta
+          .map((entry) =>
+            typeof entry === 'string'
+              ? entry.trim()
+              : String(entry?.uid || entry?.studentId || '').trim()
+          )
+          .filter(Boolean)
+      ),
+    ];
 
     const payload = {
       kodeMataKuliah: sessionData.kodeMataKuliah || selectedLab.courseCode || 'PPK-2026',
@@ -387,6 +456,7 @@ export const createSession = async (sessionData) => {
       waktuBuka: null,
       waktuTutup: null,
       daftarPeserta: defaultPeserta,
+      daftarPesertaIds: defaultPesertaIds,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -404,7 +474,10 @@ export const createSession = async (sessionData) => {
 
 /**
  * Memfilter daftar sesi praktikum agar Asprak hanya melihat dan mengelola sesi
- * pada laboratorium yang ditugaskan kepadanya atau sesi miliknya sendiri (SRS-FT-20).
+ * yang menjadi pembagiannya sendiri (SRS-FT-20).
+ * - Jika Asprak memiliki sesi dengan `asistenId === asprakUid`, hanya sesi miliknya yang dikembalikan
+ *   sehingga tidak tercampur dengan sesi Asprak lain maupun sesi kosong pada lab yang sama.
+ * - Jika Asprak belum memiliki sesi eksplisit, fallback ke sesi yang belum diklaim Asprak lain pada lab binaannya.
  *
  * @param {Array<Object>} sessions - Daftar seluruh sesi
  * @param {Array<Object>} labs - Daftar laboratorium
@@ -412,23 +485,107 @@ export const createSession = async (sessionData) => {
  * @returns {Array<Object>} Sesi yang menjadi tanggung jawab Asprak
  */
 export const filterSessionsForAsprak = (sessions = [], labs = [], asprakUid) => {
-  if (!asprakUid || !Array.isArray(sessions)) return sessions || [];
+  if (!Array.isArray(sessions)) return [];
+  const cleanUid = String(asprakUid || '').trim();
+  if (!cleanUid) return sessions.filter(isSessionAssigned);
+
+  // Prioritas utama: sesi yang secara eksplisit ditugaskan kepada Asprak ini
+  const explicitlyOwned = sessions.filter((session) => session?.asistenId === cleanUid);
+  if (explicitlyOwned.length > 0) {
+    return explicitlyOwned;
+  }
 
   const assignedLabIds = new Set(
     (labs || [])
-      .filter((lab) => Array.isArray(lab.asprakIds) && lab.asprakIds.includes(asprakUid))
+      .filter((lab) => Array.isArray(lab.asprakIds) && lab.asprakIds.includes(cleanUid))
       .map((lab) => lab.id)
   );
 
+  // Fallback jika Asprak belum punya sesi eksplisit: hanya sesi di lab binaannya yang tidak dimiliki Asprak lain
   return sessions.filter((session) => {
-    // Sesi milik Asprak sendiri
-    if (session.asistenId === asprakUid) return true;
-    // Sesi berada pada laboratorium yang ditugaskan
-    if (session.labId && assignedLabIds.has(session.labId)) return true;
-    // Fallback toleran jika belum ada lab yang di-assign sama sekali agar testing tetap berjalan
-    if (assignedLabIds.size === 0) return true;
-    return false;
+    const ownerId = String(session?.asistenId || '').trim();
+    if (ownerId && ownerId !== cleanUid) return false;
+    if (assignedLabIds.size > 0) {
+      return Boolean(session?.labId && assignedLabIds.has(session.labId) && isSessionAssigned(session));
+    }
+    return isSessionAssigned(session);
   });
+};
+
+/**
+ * Memastikan setiap mata praktikum (`kodeMataKuliah` / `namaPraktikum`) maksimal hanya muncul
+ * 1 kelas bagi satu akun (Praktikan maupun Asprak). Jika secara tak sengaja ada lebih dari satu
+ * kelas untuk mata praktikum yang sama, sesi yang sedang DIBUKA diprioritaskan.
+ *
+ * @param {Array<Object>} sessions
+ * @returns {Array<Object>}
+ */
+export const deduplicateOneSessionPerPracticum = (sessions = []) => {
+  if (!Array.isArray(sessions) || sessions.length <= 1) return Array.isArray(sessions) ? sessions : [];
+
+  const byCourse = new Map();
+  for (const session of sessions) {
+    const courseKey = String(
+      session?.kodeMataKuliah || session?.namaPraktikum || session?.id || ''
+    )
+      .trim()
+      .toUpperCase();
+    if (!courseKey) continue;
+
+    const existing = byCourse.get(courseKey);
+    if (!existing) {
+      byCourse.set(courseKey, session);
+      continue;
+    }
+
+    // Prioritaskan sesi yang sedang aktif DIBUKA dibanding DITUTUP/SELESAI
+    const existingOpen = isSessionOpenForAttendance(existing);
+    const candidateOpen = isSessionOpenForAttendance(session);
+    if (!existingOpen && candidateOpen) {
+      byCourse.set(courseKey, session);
+    }
+  }
+
+  return Array.from(byCourse.values());
+};
+
+/**
+ * Filter terpusat jadwal sesi berdasarkan peran & akun aktif agar hanya jadwal yang terbagi
+ * sesuai akun (Praktikan: 7 sesi miliknya, Asprak: 7 sesi miliknya, Aslab: sesi yang sudah terbagi)
+ * yang masuk ke seluruh layar sistem.
+ * Untuk Praktikan dan Asprak, dijamin maksimal hanya 1 kelas per jenis praktikum.
+ *
+ * @param {Array<Object>} sessions
+ * @param {Object} params
+ * @param {'praktikan'|'asisten'|'aslab'|string} [params.role]
+ * @param {string} [params.uid]
+ * @param {string} [params.userClass]
+ * @param {Array<Object>} [params.labs=[]]
+ * @returns {Array<Object>}
+ */
+export const filterSessionsForUser = (
+  sessions = [],
+  { role = '', uid = '', userClass = '', labs = [] } = {}
+) => {
+  if (!Array.isArray(sessions) || sessions.length === 0) return [];
+  const cleanUid = String(uid || '').trim();
+
+  if (role === 'praktikan') {
+    const enrolled = sessions.filter(
+      (session) =>
+        isSessionAssigned(session) && isStudentEnrolledInSession(session, cleanUid, userClass)
+    );
+    return deduplicateOneSessionPerPracticum(enrolled);
+  }
+
+  if (role === 'asisten') {
+    const owned = filterSessionsForAsprak(sessions, labs, cleanUid);
+    return deduplicateOneSessionPerPracticum(owned);
+  }
+
+  // Untuk Aslab (atau tampilan ringkasan global): hanya tampilkan sesi yang sudah terbagi
+  const assignedSessions = sessions.filter(isSessionAssigned);
+  return assignedSessions.length > 0 ? assignedSessions : sessions;
 };
 
 /**
@@ -970,12 +1127,16 @@ export const submitAttendance = async ({
       };
     }
 
-    const cleanStudentClass = String(studentClass || '').trim();
-    const cleanSessionClass = String(sessionData.kelas || '').trim();
-    if (cleanSessionClass && cleanStudentClass && cleanSessionClass !== cleanStudentClass) {
+    // Validasi keanggotaan praktikan (mendukung daftarPesertaIds lintas kelas acak & fallback kelas)
+    if (!isStudentEnrolledInSession(sessionData, studentId, studentClass)) {
+      const cleanStudentClass = String(studentClass || '').trim();
+      const cleanSessionClass = String(sessionData.kelas || '').trim();
       return {
         success: false,
-        message: `Presensi ditolak: Kelas akun Anda (${cleanStudentClass}) tidak sesuai dengan kelas sesi (${cleanSessionClass}).`,
+        message:
+          Array.isArray(sessionData.daftarPesertaIds) && sessionData.daftarPesertaIds.length > 0
+            ? `Presensi ditolak: Akun Anda tidak terdaftar sebagai peserta pada sesi ${sessionData.namaPraktikum || ''} kelas ${cleanSessionClass}.`
+            : `Presensi ditolak: Kelas akun Anda (${cleanStudentClass}) tidak sesuai dengan kelas sesi (${cleanSessionClass}).`,
       };
     }
 
