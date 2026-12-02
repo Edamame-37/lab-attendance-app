@@ -16,7 +16,11 @@ import { useRouter } from 'expo-router';
 
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
-import { subscribeToSessions } from '../../services/firestoreService';
+import {
+  isSessionOpenForAttendance,
+  isStudentEnrolledInSession,
+  subscribeToSessions,
+} from '../../services/firestoreService';
 import {
   submitLeaveRequest,
   subscribeStudentLeaveRequests,
@@ -66,14 +70,12 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
   useEffect(() => {
     const unsubscribe = subscribeToSessions(
       (data) => {
-        const activeSessions = userClass
-          ? data.filter(
-            (item) =>
-              (item.status === 'open' ||
-                item.statusSesi === 'DIBUKA') &&
-              item.kelas === userClass
-          )
-          : [];
+        // Saring hanya sesi terbuka yang terbagi/terdaftar untuk praktikan aktif (mendukung 7 kelas acak)
+        const activeSessions = data.filter(
+          (item) =>
+            isSessionOpenForAttendance(item) &&
+            isStudentEnrolledInSession(item, user?.uid, userClass)
+        );
 
         setSessions(activeSessions);
 
@@ -111,7 +113,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
     );
 
     return () => unsubscribe();
-  }, [requestedSessionId, userClass]);
+  }, [requestedSessionId, user?.uid, userClass]);
 
   const selectedSession = sessions.find(
     (item) => item.id === selectedSessionId
