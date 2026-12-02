@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 /**
  * @file seeder/assign-random-practicums.mjs
- * @description Membagikan 7 praktikum (1 kelas acak dari setiap 7 mata kuliah praktikum FSM,
- * bebas bentrok jadwal) secara berpasangan kepada seluruh akun Praktikan dan Asprak di Firestore.
+ * @description Membagikan jadwal praktikum kelas tunggal (`A`, `B`, `C`, `D` — masing-masing 7 matkul)
+ * kepada seluruh akun Praktikan dan Asprak di Firestore:
  *
- * Jaminan aturan pembagian:
- * 1. Setiap akun Praktikan dan setiap akun Asprak mendapatkan tepat 7 sesi — 1 kelas untuk setiap
- *    mata kuliah praktikum (Dasar Pemrograman, Dasar Sistem, Struktur Data, Basis Data,
- *    Sistem Operasi, Pengembangan Platform Khusus, dan Pembelajaran Mesin).
- * 2. Tidak ada bentrok hari & jam di dalam 1 paket 7 praktikum.
- * 3. Setiap susunan 7 praktikan memiliki minimal 1 akun Asprak dengan susunan 7 kelas yang PERSIS SAMA.
- * 4. Memperbarui `sessions` (`asistenId`, `namaAsisten`, `daftarPeserta`, `daftarPesertaIds`),
- *    `labs` (`aslabId`, `asprakIds`, `asprakMembers`, `studentIds`, `studentMembers`),
- *    serta `users` (`assignedLabIds`) melalui Firestore REST PATCH dengan `updateMask`.
+ * 1. Setiap akun Praktikan (termasuk akun dual-role yang memiliki role `praktikan`) otomatis
+ *    didaftarkan pada seluruh 7 sesi praktikum sesuai field `kelas` yang terdaftar pada profilnya
+ *    (`user.kelas === session.kelas`).
+ * 2. Setiap akun Asprak mengampu tepat 1 kelas penuh (7 mata praktikum):
+ *    - Kelas `A`: `asisten@praktikum.com` (`Asprak Demo`)
+ *    - Kelas `B`: `asisprak@gmail.com` (`Andy`)
+ *    - Kelas `C`: `asisten@gmail.com` (`Ana`)
+ *    - Kelas `D`: `testasprak@gmail.com` (`Test Asprak`)
+ * 3. Dengan flag `--prune-unassigned`, sesi kelas yang tidak terbagi (mis. `E`/`F`) dihapus dari
+ *    Firestore agar koleksi `sessions` hanya memuat 28 sesi yang terbagi dan `labs.jadwalMingguan`
+ *    ikut tersinkronisasi.
  */
 
 import path from 'node:path';
@@ -26,43 +28,18 @@ import {
   toFirestoreFields,
 } from './lib/firestoreClient.mjs';
 
-const REQUIRED_COURSE_CODES = [
-  'DASPRO',
-  'DASSIS',
-  'STRUKDAT',
-  'BASDAT',
-  'SISOP',
-  'PPK',
-  'ML',
-];
+// Urutan kelas lengkap 7 praktikum yang dibagikan kepada 4 akun Asprak
+const ASSIGNABLE_CLASSES = ['A', 'B', 'C', 'D'];
 
-/**
- * PRNG deterministik (Mulberry32) agar proses pengacakan dapat diulang dengan `--seed <angka>`
- * sekaligus acak penuh bila tanpa flag `--seed`.
- */
-const createPrng = (seedValue) => {
-  let state = seedValue >>> 0;
-  return () => {
-    state |= 0;
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+// Pemetaan default Asprak pengampu per kelas agar akun uji utama langsung berpasangan:
+// Test Asprak <-> Test Praktikan (Kelas D), Asprak Demo <-> Praktikan Demo & Kelas A, Andy <-> Kelas B, Ana <-> Kelas C
+const PREFERRED_ASPRAK_BY_CLASS = {
+  A: 'asisten@praktikum.com',
+  B: 'asisprak@gmail.com',
+  C: 'asisten@gmail.com',
+  D: 'testasprak@gmail.com',
 };
 
-const shuffleWith = (items, rng) => {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-};
-
-/**
- * Mengonversi nilai REST Firestore sederhana (string, integer, array, map) menjadi nilai JS biasa.
- */
 const fromFirestoreValue = (val) => {
   if (!val || typeof val !== 'object') return null;
   if ('nullValue' in val) return null;
@@ -132,150 +109,6 @@ const patchDocumentFields = async (docPath, fieldsObj, { baseUrl, headers }) => 
   }
 };
 
-/**
- * Mencari `bundleCount` paket acak saling lepas (disjoint), di mana setiap paket memuat tepat
- * 1 sesi dari masing-masing 7 mata kuliah praktikum dan tidak memiliki bentrok `(hari, jamMulai)`.
- */
-export const generateDisjointRandomBundles = (sessions, bundleCount, seedValue = Date.now()) => {
-  const rng = createPrng(seedValue);
-  const byCourse = new Map();
-  for (const code of REQUIRED_COURSE_CODES) {
-    const courseSessions = sessions.filter((s) => s.kodeMataKuliah === code);
-    if (courseSessions.length < bundleCount) {
-      throw new Error(
-        `Mata kuliah ${code} hanya memiliki ${courseSessions.length} kelas, kurang dari ${bundleCount} paket.`
-      );
-    }
-    byCourse.set(code, courseSessions);
-  }
-
-  // Coba beberapa kali pengacakan hingga menemukan solusi bersih tanpa bentrok
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    const usedSessionIds = new Set();
-    const bundles = [];
-    let allSuccess = true;
-
-    for (let b = 0; b < bundleCount; b += 1) {
-      const picked = [];
-      const usedTimeSlots = new Set();
-
-      const backtrack = (courseIdx) => {
-        if (courseIdx === REQUIRED_COURSE_CODES.length) return true;
-        const code = REQUIRED_COURSE_CODES[courseIdx];
-        const candidates = shuffleWith(
-          byCourse.get(code).filter((s) => !usedSessionIds.has(s.id)),
-          rng
-        );
-
-        for (const candidate of candidates) {
-          const slotKey = `${candidate.hari}|${candidate.jamMulai}`;
-          if (usedTimeSlots.has(slotKey)) continue;
-
-          picked.push(candidate);
-          usedTimeSlots.add(slotKey);
-          if (backtrack(courseIdx + 1)) return true;
-          picked.pop();
-          usedTimeSlots.delete(slotKey);
-        }
-        return false;
-      };
-
-      if (!backtrack(0)) {
-        allSuccess = false;
-        break;
-      }
-
-      picked.forEach((s) => usedSessionIds.add(s.id));
-      bundles.push(picked);
-    }
-
-    if (allSuccess) {
-      return bundles;
-    }
-  }
-
-  throw new Error('Tidak dapat menemukan kombinasi paket 7 praktikum bebas bentrok.');
-};
-
-/**
- * Mengelompokkan akun dari koleksi `users` menjadi aslab, asprak, dan praktikan,
- * lalu memasangkan setiap praktikan ke salah satu paket milik Asprak sehingga
- * setiap susunan praktikan dijamin memiliki minimal 1 asprak dengan susunan persis sama.
- */
-export const classifyAndPairAccounts = (users) => {
-  const isAslab = (u) => u.role === 'aslab' || (Array.isArray(u.roles) && u.roles.includes('aslab'));
-  const isAsprak = (u) =>
-    !isAslab(u) && (u.role === 'asisten' || (Array.isArray(u.roles) && u.roles.includes('asisten')));
-  // Sertakan seluruh akun yang memiliki role `praktikan` (termasuk akun dual-role Aslab/Asprak+Praktikan)
-  // agar saat berpindah ke peran `praktikan` mereka juga mendapat tepat 1 paket (7 kelas berbeda)
-  const hasPraktikanRole = (u) =>
-    u.role === 'praktikan' || (Array.isArray(u.roles) && u.roles.includes('praktikan'));
-
-  const aslabs = users.filter(isAslab);
-  const aspraks = users.filter(isAsprak);
-  const praktikans = users.filter(hasPraktikanRole);
-
-  // Prioritaskan urutan pasangan demo utama (testasprak↔testpraktikan, asisten@praktikum↔praktikan@praktikum)
-  const asprakOrder = [
-    'testasprak@gmail.com',
-    'asisten@praktikum.com',
-    'asisten@gmail.com',
-    'asisprak@gmail.com',
-  ];
-  aspraks.sort((a, b) => {
-    const idxA = asprakOrder.indexOf(a.email || '');
-    const idxB = asprakOrder.indexOf(b.email || '');
-    return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
-  });
-
-  const preferredPairByPraktikanEmail = {
-    'testpraktikan@gmail.com': 'testasprak@gmail.com',
-    'aslab@praktikum.com': 'testasprak@gmail.com',
-    'praktikan@praktikum.com': 'asisten@praktikum.com',
-    'asisten@praktikum.com': 'asisten@praktikum.com',
-    'asisprak@gmail.com': 'asisprak@gmail.com',
-  };
-
-  const groups = aspraks.map((asprak, index) => ({
-    bundleIndex: index + 1,
-    asprak,
-    praktikans: [],
-  }));
-
-  // 1. Pasangkan praktikan prioritas terlebih dahulu
-  const assignedPraktikanUids = new Set();
-  for (const praktikan of praktikans) {
-    const preferredAsprakEmail = preferredPairByPraktikanEmail[praktikan.email || ''];
-    if (!preferredAsprakEmail) continue;
-    const targetGroup = groups.find((g) => g.asprak.email === preferredAsprakEmail);
-    if (targetGroup) {
-      targetGroup.praktikans.push(praktikan);
-      assignedPraktikanUids.add(praktikan.id);
-    }
-  }
-
-  // 2. Distribusikan sisa praktikan secara merata ke paket yang paling sedikit anggotanya
-  for (const praktikan of praktikans) {
-    if (assignedPraktikanUids.has(praktikan.id)) continue;
-    const targetGroup = [...groups].sort((a, b) => a.praktikans.length - b.praktikans.length)[0];
-    if (targetGroup) {
-      targetGroup.praktikans.push(praktikan);
-      assignedPraktikanUids.add(praktikan.id);
-    }
-  }
-
-  return { aslabs, aspraks, praktikans, groups };
-};
-
-const parseSeedArg = (argv) => {
-  const idx = argv.indexOf('--seed');
-  if (idx !== -1 && argv[idx + 1]) {
-    const parsed = Number(argv[idx + 1]);
-    if (Number.isFinite(parsed)) return Math.floor(parsed);
-  }
-  return Date.now() & 0xffffffff;
-};
-
 const deleteDocumentPath = async (docPath, { baseUrl, headers }) => {
   const res = await fetch(`${baseUrl}/${docPath}`, {
     method: 'DELETE',
@@ -287,17 +120,72 @@ const deleteDocumentPath = async (docPath, { baseUrl, headers }) => {
   }
 };
 
-export const runAssignRandomPracticums = async (argv = process.argv) => {
+/**
+ * Mengelompokkan akun dari koleksi `users` menjadi aslab, asprak, dan praktikan,
+ * lalu memasangkan setiap kelas (`A`, `B`, `C`, `D`) dengan 1 Asprak pengampu
+ * serta seluruh Praktikan yang memiliki `user.kelas` cocok dengan kelas tersebut.
+ */
+export const buildClassBasedAssignments = (users) => {
+  const isAslab = (u) => u.role === 'aslab' || (Array.isArray(u.roles) && u.roles.includes('aslab'));
+  const isAsprak = (u) =>
+    !isAslab(u) && (u.role === 'asisten' || (Array.isArray(u.roles) && u.roles.includes('asisten')));
+  const hasPraktikanRole = (u) =>
+    u.role === 'praktikan' || (Array.isArray(u.roles) && u.roles.includes('praktikan'));
+
+  const aslabs = users.filter(isAslab);
+  const aspraks = users.filter(isAsprak);
+  const praktikans = users.filter(hasPraktikanRole);
+
+  // Pasangkan tiap kelas (A, B, C, D) ke 1 akun Asprak secara merata
+  const usedAsprakIds = new Set();
+  const asprakByClass = new Map();
+
+  for (const classCode of ASSIGNABLE_CLASSES) {
+    const preferredEmail = PREFERRED_ASPRAK_BY_CLASS[classCode];
+    const preferred = aspraks.find(
+      (a) => a.email === preferredEmail && !usedAsprakIds.has(a.id)
+    );
+    if (preferred) {
+      asprakByClass.set(classCode, preferred);
+      usedAsprakIds.add(preferred.id);
+    }
+  }
+
+  for (const classCode of ASSIGNABLE_CLASSES) {
+    if (asprakByClass.has(classCode)) continue;
+    const nextFree = aspraks.find((a) => !usedAsprakIds.has(a.id)) || aspraks[0];
+    if (nextFree) {
+      asprakByClass.set(classCode, nextFree);
+      usedAsprakIds.add(nextFree.id);
+    }
+  }
+
+  // Kelompokkan praktikan sesuai field `kelas` yang terdaftar pada profil masing-masing
+  const praktikansByClass = new Map(ASSIGNABLE_CLASSES.map((c) => [c, []]));
+  for (const praktikan of praktikans) {
+    const cleanClass = String(praktikan.kelas || '')
+      .trim()
+      .toUpperCase();
+    if (!cleanClass) continue;
+    if (!praktikansByClass.has(cleanClass)) {
+      praktikansByClass.set(cleanClass, []);
+    }
+    praktikansByClass.get(cleanClass).push(praktikan);
+  }
+
+  return { aslabs, aspraks, praktikans, asprakByClass, praktikansByClass };
+};
+
+export const runAssignPracticumsByClass = async (argv = process.argv) => {
   const flags = parseCliFlags(argv);
   const pruneUnassigned = argv.includes('--prune-unassigned');
-  const seedValue = parseSeedArg(argv);
   const projectId = loadProjectId();
   const baseUrl = getFirestoreBaseUrl(projectId);
   const token = getFirebaseAccessToken();
   const headers = { Authorization: `Bearer ${token}` };
 
   console.log(
-    `=== Assign Random 7 Praktikum (${flags.dryRun ? 'DRY-RUN' : 'LIVE'}${pruneUnassigned ? ' + PRUNE' : ''}) · Project: ${projectId} · Seed: ${seedValue} ===`
+    `=== Assign Praktikum Sesuai Kelas Profil (${flags.dryRun ? 'DRY-RUN' : 'LIVE'}${pruneUnassigned ? ' + PRUNE' : ''}) · Project: ${projectId} ===`
   );
 
   const [users, labs, sessions] = await Promise.all([
@@ -306,105 +194,104 @@ export const runAssignRandomPracticums = async (argv = process.argv) => {
     listCollectionDocs('sessions', { baseUrl, headers }),
   ]);
 
-  const { aslabs, groups } = classifyAndPairAccounts(users);
-  if (groups.length === 0) {
-    throw new Error('Tidak ditemukan akun Asprak pada koleksi users.');
-  }
-
-  const bundles = generateDisjointRandomBundles(sessions, groups.length, seedValue);
+  const { aslabs, asprakByClass, praktikansByClass } = buildClassBasedAssignments(users);
   const nowTs = timestamp(new Date());
   const defaultAslabId =
     aslabs.find((a) => a.email === 'testaslab@gmail.com')?.id || aslabs[0]?.id || '';
 
-  // Map pembagian sesi & lab
   const sessionAssignmentById = new Map();
   const labAspraksMap = new Map(labs.map((l) => [l.id, new Map()]));
   const labStudentsMap = new Map(labs.map((l) => [l.id, new Map()]));
   const labAssignedScheduleMap = new Map(labs.map((l) => [l.id, []]));
   const userAssignedLabsMap = new Map();
 
-  for (let i = 0; i < groups.length; i += 1) {
-    const group = groups[i];
-    const bundleSessions = bundles[i];
-    group.sessions = bundleSessions;
+  const registerUserLab = (uid, labId) => {
+    if (!uid || !labId) return;
+    if (!userAssignedLabsMap.has(uid)) userAssignedLabsMap.set(uid, new Set());
+    userAssignedLabsMap.get(uid).add(labId);
+  };
 
-    const pesertaList = group.praktikans.map((p) => ({
+  for (const classCode of ASSIGNABLE_CLASSES) {
+    const asprak = asprakByClass.get(classCode);
+    const classPraktikans = praktikansByClass.get(classCode) || [];
+    const classSessions = sessions.filter(
+      (s) => String(s.kelas || '').trim().toUpperCase() === classCode
+    );
+
+    if (!asprak || classSessions.length === 0) continue;
+
+    const pesertaList = classPraktikans.map((p) => ({
       uid: p.id,
       nama: p.nama || 'Praktikan',
       nomorInduk: p.nomorInduk || '-',
-      kelas: p.kelas || '-',
+      kelas: String(p.kelas || classCode).trim().toUpperCase(),
       email: p.email || '',
     }));
     const pesertaIds = pesertaList.map((p) => p.uid);
 
-    const asprakLabSet = new Set();
-    for (const sesi of bundleSessions) {
+    console.log(
+      `\n[Kelas ${classCode}] Asprak: ${asprak.nama} <${asprak.email}> (${classSessions.length} sesi)`
+    );
+    console.log(
+      `  Praktikan terdaftar kelas ${classCode}: ${
+        classPraktikans.map((p) => `${p.nama} <${p.email}>`).join(', ') || '(belum ada)'
+      }`
+    );
+
+    for (const sesi of classSessions) {
       sessionAssignmentById.set(sesi.id, {
-        asistenId: group.asprak.id,
-        namaAsisten: group.asprak.nama || 'Asisten Praktikum',
+        asistenId: asprak.id,
+        namaAsisten: asprak.nama || 'Asisten Praktikum',
         daftarPeserta: pesertaList,
         daftarPesertaIds: pesertaIds,
       });
 
+      console.log(
+        `    - ${String(sesi.kodeMataKuliah || '').padEnd(8)} | ${sesi.namaPraktikum} ${sesi.kelas} | ${sesi.hari} ${sesi.jamMulai}-${sesi.jamSelesai} | ${sesi.ruangLab} (${sesi.id})`
+      );
+
       if (sesi.labId && labAspraksMap.has(sesi.labId)) {
-        asprakLabSet.add(sesi.labId);
         labAssignedScheduleMap.get(sesi.labId).push({
           pertemuanSlot: labAssignedScheduleMap.get(sesi.labId).length + 1,
           hari: sesi.hari || '-',
           jamMulai: sesi.jamMulai || '08:00',
           jamSelesai: sesi.jamSelesai || '10:00',
           mataKuliah: sesi.namaPraktikum || '',
-          kelas: sesi.kelas || '',
+          kelas: sesi.kelas || classCode,
         });
-        labAspraksMap.get(sesi.labId).set(group.asprak.id, {
-          uid: group.asprak.id,
-          nama: group.asprak.nama || 'Asisten Praktikum',
-          nomorInduk: group.asprak.nomorInduk || '-',
-          email: group.asprak.email || '',
+        labAspraksMap.get(sesi.labId).set(asprak.id, {
+          uid: asprak.id,
+          nama: asprak.nama || 'Asisten Praktikum',
+          nomorInduk: asprak.nomorInduk || '-',
+          email: asprak.email || '',
         });
+        registerUserLab(asprak.id, sesi.labId);
         for (const p of pesertaList) {
           labStudentsMap.get(sesi.labId).set(p.uid, p);
+          registerUserLab(p.uid, sesi.labId);
         }
       }
-    }
-
-    const labIdsList = Array.from(asprakLabSet).sort();
-    userAssignedLabsMap.set(group.asprak.id, labIdsList);
-    for (const p of group.praktikans) {
-      userAssignedLabsMap.set(p.id, labIdsList);
     }
   }
 
   const allLabIds = labs.map((l) => l.id).sort();
   for (const aslab of aslabs) {
-    userAssignedLabsMap.set(aslab.id, allLabIds);
-  }
-
-  // Cetak ringkasan pembagian lengkap untuk verifikasi visual
-  for (const group of groups) {
-    const praktikanNames = group.praktikans
-      .map((p) => `${p.nama} <${p.email}>`)
-      .join(', ');
-    console.log(`\n[Paket ${group.bundleIndex}] Asprak: ${group.asprak.nama} <${group.asprak.email}>`);
-    console.log(`  Praktikan (susunan sama): ${praktikanNames || '-'}`);
-    group.sessions.forEach((s) => {
-      console.log(
-        `    - ${s.kodeMataKuliah.padEnd(8)} | ${s.namaPraktikum} ${s.kelas} | ${s.hari} ${s.jamMulai}-${s.jamSelesai} | ${s.ruangLab} (${s.id})`
-      );
-    });
+    userAssignedLabsMap.set(aslab.id, new Set(allLabIds));
   }
 
   if (flags.dryRun) {
     console.log(
-      `\n[DRY-RUN] Akan memperbarui ${sessions.length} sesi (28 terhubung, ${sessions.length - sessionAssignmentById.size} tidak terhubung), ${labs.length} lab, dan ${userAssignedLabsMap.size} akun users.`
+      `\n[DRY-RUN] Akan memperbarui ${sessionAssignmentById.size} sesi terbagi, ${
+        pruneUnassigned ? 'menghapus' : 'mengosongkan'
+      } ${sessions.length - sessionAssignmentById.size} sesi lainnya, dan memperbarui ${labs.length} lab.`
     );
     return;
   }
 
-  // 1. Update seluruh dokumen sessions (atau hapus sesi tidak terbagi bila `--prune-unassigned`)
+  // 1. Update seluruh dokumen sessions
   let assignedCount = 0;
-  let clearedCount = 0;
   let prunedCount = 0;
+  let clearedCount = 0;
   for (const sesi of sessions) {
     const assignment = sessionAssignmentById.get(sesi.id);
     if (assignment) {
@@ -442,7 +329,7 @@ export const runAssignRandomPracticums = async (argv = process.argv) => {
     `\n[SESSIONS] Diperbarui: ${assignedCount} ter-assign, ${prunedCount} dihapus (unassigned), ${clearedCount} tetap kosong`
   );
 
-  // 2. Update seluruh dokumen labs (sinkronkan jadwalMingguan bila `--prune-unassigned`)
+  // 2. Update seluruh dokumen labs
   for (const lab of labs) {
     const asprakMembers = Array.from(labAspraksMap.get(lab.id)?.values() || []);
     const studentMembers = Array.from(labStudentsMap.get(lab.id)?.values() || []);
@@ -469,18 +356,19 @@ export const runAssignRandomPracticums = async (argv = process.argv) => {
   }
   console.log(`[LABS] Diperbarui: ${labs.length} laboratorium`);
 
-  // 3. Update `assignedLabIds` pada akun users
-  for (const [uid, labIds] of userAssignedLabsMap.entries()) {
+  // 3. Update assignedLabIds pada seluruh akun users
+  for (const userDoc of users) {
+    const labSet = userAssignedLabsMap.get(userDoc.id) || new Set();
     await patchDocumentFields(
-      `users/${uid}`,
+      `users/${userDoc.id}`,
       {
-        assignedLabIds: labIds,
+        assignedLabIds: Array.from(labSet).sort(),
         updatedAt: nowTs,
       },
       { baseUrl, headers }
     );
   }
-  console.log(`[USERS] Diperbarui assignedLabIds pada ${userAssignedLabsMap.size} akun`);
+  console.log(`[USERS] Diperbarui assignedLabIds pada ${users.length} akun`);
   console.log('=== Selesai ===');
 };
 
@@ -488,7 +376,7 @@ const isDirectExecution =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectExecution) {
-  runAssignRandomPracticums().catch((error) => {
+  runAssignPracticumsByClass().catch((error) => {
     console.error('[assign-random-practicums] Gagal:', error.message || error);
     process.exit(1);
   });
