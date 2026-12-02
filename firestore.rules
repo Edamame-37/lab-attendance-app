@@ -232,6 +232,7 @@ service cloud.firestore {
           'waktuBuka',
           'waktuTutup',
           'daftarPeserta',
+          'daftarPesertaIds',
           'gracePeriodMinutes',
           'lateFineAmount',
           'pertemuanKe',
@@ -264,6 +265,7 @@ service cloud.firestore {
         (data.waktuBuka == null || data.waktuBuka is timestamp) &&
         (data.waktuTutup == null || data.waktuTutup is timestamp) &&
         data.get('daftarPeserta', []) is list &&
+        data.get('daftarPesertaIds', []) is list &&
         data.get('gracePeriodMinutes', 15) is number &&
         data.get('gracePeriodMinutes', 15) >= 0 &&
         data.get('lateFineAmount', 10000) is number &&
@@ -296,6 +298,14 @@ service cloud.firestore {
         (before.status == 'closed' && before.statusSesi == 'SELESAI' &&
           after.status == 'closed' && after.statusSesi == 'SELESAI')
       );
+    }
+
+    // Memeriksa apakah praktikan yang sedang login terdaftar sebagai peserta sesi.
+    // Mendukung penugasan multi-kelas lintas praktikum via `daftarPesertaIds`,
+    // dengan fallback kecocokan `session.kelas == getUserData().kelas` jika daftar peserta kosong.
+    function isPraktikanEnrolledInSession(session) {
+      return (request.auth.uid in session.get('daftarPesertaIds', [])) ||
+        (session.get('daftarPesertaIds', []).size() == 0 && session.kelas == getUserData().kelas);
     }
 
     function validAttendanceCreate(attendanceId) {
@@ -373,7 +383,7 @@ service cloud.firestore {
         attendance.studentName == getUserData().nama &&
         attendance.studentNim == getUserData().nomorInduk &&
         attendance.studentClass == getUserData().kelas &&
-        attendance.studentClass == session.kelas &&
+        isPraktikanEnrolledInSession(session) &&
         attendance.namaPraktikum is string &&
         attendance.topikMateri is string &&
         attendance.catatan is string &&
@@ -492,7 +502,7 @@ service cloud.firestore {
             attendance.studentName == getUserData().nama &&
             attendance.studentNim == getUserData().nomorInduk &&
             attendance.studentClass == getUserData().kelas &&
-            attendance.studentClass == session.kelas));
+            isPraktikanEnrolledInSession(session)));
     }
 
     function validLeaveCreate(requestId) {
@@ -555,7 +565,7 @@ service cloud.firestore {
         leaveRequest.createdAt == request.time &&
         session.status == 'open' &&
         session.statusSesi == 'DIBUKA' &&
-        session.kelas == getUserData().kelas;
+        isPraktikanEnrolledInSession(session);
     }
 
     function validFineCreate(fineId) {
