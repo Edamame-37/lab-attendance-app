@@ -1,7 +1,12 @@
 import {
   canAsprakManageLab,
   canAsprakModifySession,
+  deduplicateOneSessionPerPracticum,
+  filterSessionsForAsprak,
+  filterSessionsForUser,
+  isSessionAssigned,
   isSessionOpenForAttendance,
+  isStudentEnrolledInSession,
   selectAbsentCandidatesForSession,
   validateSessionLabConnection,
 } from '../src/services/firestoreService';
@@ -96,5 +101,66 @@ describe('session and laboratory connection', () => {
     });
 
     expect(candidates.map((c) => c.studentId)).toEqual(['mhs-alpa', 'mhs-alpa-lab']);
+  });
+
+  // Verifikasi validasi peserta lintas kelas acak via daftarPesertaIds dan fallback kelas
+  test('validates student enrollment via daftarPesertaIds when present and falls back to kelas otherwise', () => {
+    const enrolledSession = {
+      kelas: 'C2',
+      daftarPesertaIds: ['uid-mhs-1', 'uid-mhs-2'],
+    };
+    expect(isStudentEnrolledInSession(enrolledSession, 'uid-mhs-1', 'A')).toBe(true);
+    expect(isStudentEnrolledInSession(enrolledSession, 'uid-mhs-9', 'C2')).toBe(false);
+
+    const legacyClassSession = {
+      kelas: 'A',
+      daftarPesertaIds: [],
+    };
+    expect(isStudentEnrolledInSession(legacyClassSession, 'uid-mhs-9', 'A')).toBe(true);
+    expect(isStudentEnrolledInSession(legacyClassSession, 'uid-mhs-9', 'B')).toBe(false);
+  });
+
+  // Verifikasi hanya jadwal yang terbagi yang tampil untuk Asprak, Praktikan, dan Aslab
+  test('filters sessions strictly to assigned schedules per role', () => {
+    const sessions = [
+      { id: 's-p1', labId: 'lab-b', asistenId: 'asprak-1', daftarPesertaIds: ['mhs-1'] },
+      { id: 's-p2', labId: 'lab-b', asistenId: 'asprak-2', daftarPesertaIds: ['mhs-2'] },
+      { id: 's-empty', labId: 'lab-b', asistenId: '', daftarPesertaIds: [] },
+    ];
+    const labs = [{ id: 'lab-b', asprakIds: ['asprak-1', 'asprak-2'] }];
+
+    expect(isSessionAssigned(sessions[0])).toBe(true);
+    expect(isSessionAssigned(sessions[2])).toBe(false);
+
+    // Asprak 1 hanya melihat s-p1 (tidak melihat s-p2 milik Asprak 2 atau s-empty)
+    expect(filterSessionsForAsprak(sessions, labs, 'asprak-1').map((s) => s.id)).toEqual(['s-p1']);
+    // Praktikan 1 hanya melihat s-p1
+    expect(
+      filterSessionsForUser(sessions, { role: 'praktikan', uid: 'mhs-1', userClass: 'A' }).map((s) => s.id)
+    ).toEqual(['s-p1']);
+    // Aslab hanya melihat sesi yang sudah terbagi (s-p1 dan s-p2, bukan s-empty)
+    expect(filterSessionsForUser(sessions, { role: 'aslab', uid: 'aslab-1' }).map((s) => s.id)).toEqual([
+      's-p1',
+      's-p2',
+    ]);
+  });
+
+  // Verifikasi maksimal hanya 1 kelas per jenis praktikum yang muncul untuk 1 user
+  test('guarantees at most 1 class per practicum course per user and prefers open sessions', () => {
+    const duplicateCourseSessions = [
+      { id: 'basdat-b1', kodeMataKuliah: 'BASDAT', namaPraktikum: 'Basis Data', status: 'closed', statusSesi: 'DITUTUP', asistenId: 'a1', daftarPesertaIds: ['mhs-1'] },
+      { id: 'basdat-c2', kodeMataKuliah: 'BASDAT', namaPraktikum: 'Basis Data', status: 'open', statusSesi: 'DIBUKA', asistenId: 'a1', daftarPesertaIds: ['mhs-1'] },
+      { id: 'daspro-a1', kodeMataKuliah: 'DASPRO', namaPraktikum: 'Dasar Pemrograman', status: 'closed', statusSesi: 'DITUTUP', asistenId: 'a1', daftarPesertaIds: ['mhs-1'] },
+    ];
+
+    const deduped = deduplicateOneSessionPerPracticum(duplicateCourseSessions);
+    expect(deduped.map((s) => s.id)).toEqual(['basdat-c2', 'daspro-a1']);
+
+    const forPraktikan = filterSessionsForUser(duplicateCourseSessions, {
+      role: 'praktikan',
+      uid: 'mhs-1',
+      userClass: 'A',
+    });
+    expect(forPraktikan.map((s) => s.id)).toEqual(['basdat-c2', 'daspro-a1']);
   });
 });
