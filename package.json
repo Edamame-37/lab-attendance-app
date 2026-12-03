@@ -67,7 +67,10 @@
     "seed:payments": "node seeder/seed-payment-transactions.mjs",
     "seed:push-tokens": "node seeder/seed-push-tokens.mjs",
     "seed:fsm-schedule": "node seeder/seed-fsm-schedule.mjs",
-    "seed:assign-practicums": "node seeder/assign-random-practicums.mjs"
+    "seed:assign-practicums": "node seeder/assign-random-practicums.mjs",
+    "seed:assign-practicums:dry-run": "node seeder/assign-random-practicums.mjs --dry-run",
+    "seed:assign-practicums:prune": "node seeder/assign-random-practicums.mjs --prune-unassigned",
+    "seed:assign-practicums:dry-run:prune": "node seeder/assign-random-practicums.mjs --dry-run --prune-unassigned"
   },
   "private": true
 }
