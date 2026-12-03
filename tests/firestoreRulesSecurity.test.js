@@ -13,6 +13,7 @@ const {
   getDocs,
   query,
   setDoc,
+  updateDoc,
   where,
 } = require('firebase/firestore');
 
@@ -52,6 +53,9 @@ describeWithEmulator('Firestore security boundaries', () => {
         }),
         setDoc(doc(database, 'users', 'asprak-2'), {
           role: 'asisten', roles: ['asisten'], accountStatus: 'active',
+        }),
+        setDoc(doc(database, 'users', 'aslab-1'), {
+          role: 'aslab', roles: ['aslab'], accountStatus: 'active',
         }),
         setDoc(doc(database, 'labs', 'lab-1'), {
           asprakIds: ['asprak-1'], studentIds: ['student-1'],
@@ -113,5 +117,24 @@ describeWithEmulator('Firestore security boundaries', () => {
       where('daftarPesertaIds', 'array-contains', 'student-1')
     )));
     await assertFails(getDoc(doc(otherAsprakDb, 'labs', 'lab-1')));
+  });
+
+  test('client tidak dapat menulis attendance HADIR atau fine secara langsung', async () => {
+    const studentDb = testEnvironment.authenticatedContext('student-1').firestore();
+    await assertFails(setDoc(doc(studentDb, 'attendances', 'session-1_student-1'), {
+      id: 'session-1_student-1', sessionId: 'session-1', studentId: 'student-1',
+      statusKehadiran: 'HADIR',
+    }));
+    await assertFails(setDoc(doc(studentDb, 'fines', 'session-1_student-1'), {
+      id: 'session-1_student-1', attendanceId: 'session-1_student-1',
+      sessionId: 'session-1', studentId: 'student-1', amount: 10000,
+    }));
+  });
+
+  test('client Aslab tidak dapat mengubah membership lab secara langsung', async () => {
+    const aslabDb = testEnvironment.authenticatedContext('aslab-1').firestore();
+    await assertFails(updateDoc(doc(aslabDb, 'labs', 'lab-1'), {
+      studentIds: ['student-1', 'student-2'],
+    }));
   });
 });

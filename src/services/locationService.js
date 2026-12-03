@@ -189,6 +189,7 @@ export const getCurrentDeviceLocation = async () => {
     ...coordinates,
     accuracyMeters,
     capturedAt,
+    mocked: result.mocked === true,
   };
 };
 

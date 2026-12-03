@@ -10,6 +10,9 @@ const mockWriteBatch = jest.fn(() => mockBatch);
 const mockRunTransaction = jest.fn(async (_db, callback) => callback(mockTransaction));
 
 jest.mock('../src/config/firebase', () => ({ db: { name: 'mock-db' } }));
+jest.mock('../src/services/backendApi', () => ({
+  backendRequest: jest.fn(async () => ({ success: true })),
+}));
 
 jest.mock('firebase/firestore', () => ({
   GeoPoint: class MockGeoPoint {
@@ -38,10 +41,10 @@ jest.mock('firebase/firestore', () => ({
 }));
 
 import {
-  bulkAssignStudentsToLab,
+  bulkAssignStudentsToLabDirectLegacy,
   bulkCreateLabsByCourse,
-  transferAsprakBetweenLabs,
-  transferStudentBetweenLabs,
+  transferAsprakBetweenLabsDirectLegacy,
+  transferStudentBetweenLabsDirectLegacy,
 } from '../src/services/labService';
 
 const snapshot = (data) => ({ exists: () => true, data: () => data });
@@ -88,7 +91,7 @@ describe('labService Firestore operations', () => {
       studentMembers: [{ uid: 'student-1', nomorInduk: '2401', nama: 'Nama Lama', kelas: 'TI-3A' }],
     }));
 
-    const result = await bulkAssignStudentsToLab({
+    const result = await bulkAssignStudentsToLabDirectLegacy({
       labId: 'lab-a',
       userId: 'aslab-1',
       students: [{ uid: 'student-1', nomorInduk: '2401', nama: 'Nama Baru', kelas: 'TI-3A' }],
@@ -116,7 +119,7 @@ describe('labService Firestore operations', () => {
       return snapshot({ studentMembers: [] });
     });
 
-    await transferStudentBetweenLabs({
+    await transferStudentBetweenLabsDirectLegacy({
       fromLabId: 'source',
       toLabId: 'target',
       studentIdentifier: 'student-1',
@@ -140,7 +143,7 @@ describe('labService Firestore operations', () => {
         : snapshot({ aslabId: '', asprakMembers: [] })
     ));
 
-    const result = await transferAsprakBetweenLabs({
+    const result = await transferAsprakBetweenLabsDirectLegacy({
       fromLabId: 'source',
       toLabId: 'target',
       asprakIdentifier: 'aslab-1',
@@ -159,7 +162,7 @@ describe('labService Firestore operations', () => {
         : snapshot({ aslabId: 'aslab-2', asprakMembers: [] })
     ));
 
-    await expect(transferAsprakBetweenLabs({
+    await expect(transferAsprakBetweenLabsDirectLegacy({
       fromLabId: 'source',
       toLabId: 'target',
       asprakIdentifier: 'aslab-1',

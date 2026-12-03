@@ -5,6 +5,7 @@ const configuredApiUrl = (
   process.env.EXPO_PUBLIC_PAYMENT_API_URL ||
   ''
 ).replace(/\/+$/, '');
+const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
 
 export const getBackendApiUrl = () => {
   if (!configuredApiUrl) {
@@ -16,7 +17,7 @@ export const getBackendApiUrl = () => {
 
 export const backendRequest = async (
   endpoint,
-  { authenticated = true, headers, ...options } = {}
+  { authenticated = true, headers, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, ...options } = {}
 ) => {
   const requestHeaders = {
     'Content-Type': 'application/json',
@@ -32,10 +33,23 @@ export const backendRequest = async (
     requestHeaders.Authorization = `Bearer ${await currentUser.getIdToken()}`;
   }
 
-  const response = await fetch(`${getBackendApiUrl()}${endpoint}`, {
-    ...options,
-    headers: requestHeaders,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await fetch(`${getBackendApiUrl()}${endpoint}`, {
+      ...options,
+      headers: requestHeaders,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw new Error('Layanan backend tidak merespons dalam batas waktu.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
   const result = await response.json().catch(() => ({}));
 
   if (!response.ok) {
