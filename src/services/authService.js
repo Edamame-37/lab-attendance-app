@@ -93,6 +93,7 @@ export const registerUser = async ({
     throw new Error('Kelas praktikum wajib dipilih.');
   }
 
+  // FIREBASE AUTH HIT: Membuat credential akun email/password baru.
   const credential = await createUserWithEmailAndPassword(
     auth,
     cleanEmail,
@@ -119,6 +120,7 @@ export const registerUser = async ({
       updatedAt: serverTimestamp(),
     };
 
+    // FIREBASE HIT: Menyimpan profil domain pada users/{uid}.
     await setDoc(doc(db, 'users', user.uid), userProfile);
 
     return {
@@ -151,6 +153,7 @@ export const loginUser = async (email, password) => {
   }
 
   // 1. Otentikasi kredensial pengguna
+  // FIREBASE AUTH HIT: Memverifikasi email/password dan membentuk sesi pengguna.
   const userCredential = await signInWithEmailAndPassword(
     auth,
     email.trim(),
@@ -182,6 +185,7 @@ export const getUserProfile = async (uid) => {
   if (!uid) return null;
 
   const userDocRef = doc(db, 'users', uid);
+  // FIREBASE HIT: Membaca profil dan role pengguna setelah autentikasi.
   const docSnap = await getDoc(userDocRef);
 
   if (docSnap.exists()) {
@@ -228,6 +232,7 @@ export const updateUserProfile = async (uid, updateData) => {
   if (!nama) throw new Error('Nama pengguna wajib diisi.');
 
   const userDocRef = doc(db, 'users', uid);
+  // FIREBASE HIT: Memperbarui field profil yang telah disanitasi.
   await updateDoc(userDocRef, {
     nama,
     updatedAt: serverTimestamp(),
