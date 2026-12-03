@@ -16,6 +16,7 @@ export const DEVICE_PUSH_TOKENS_COLLECTION = 'device_push_tokens';
 
 const cleanText = (value) => String(value ?? '').trim();
 
+// Memastikan hanya token dengan format resmi Expo yang diteruskan ke API.
 const isValidExpoPushToken = (token) =>
   typeof token === 'string' && /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/.test(token.trim());
 
@@ -30,6 +31,7 @@ const formatRupiah = (amount) =>
  * @returns {{ title: string, body: string, data: Record<string, unknown> }|null}
  */
 export const buildDirectPushNotificationPayload = (payload = {}) => {
+  // Tipe event menentukan judul, body, dan deep-link tujuan.
   const type = cleanText(payload.type);
   if (!type) return null;
 
@@ -157,6 +159,7 @@ export const buildDirectPushNotificationPayload = (payload = {}) => {
  */
 const resolveTargetExpoTokens = async (payload, senderUid) => {
   const type = cleanText(payload.type);
+  // FIREBASE REFERENCE: Registry global token perangkat penerima.
   const tokensRef = collection(db, DEVICE_PUSH_TOKENS_COLLECTION);
 
   // 1. Notifikasi khusus satu mahasiswa pemilik (keputusan izin, denda, pembayaran)
@@ -169,11 +172,13 @@ const resolveTargetExpoTokens = async (payload, senderUid) => {
   ) {
     let targetUid = cleanText(payload.studentId);
     if (!targetUid && type === 'leave_decision' && payload.requestId) {
+      // FIREBASE HIT: Membaca pemilik pengajuan izin sebagai target push.
       const leaveSnap = await getDoc(doc(db, 'leave_requests', payload.requestId));
       if (leaveSnap.exists()) targetUid = cleanText(leaveSnap.data()?.studentId);
     }
     if (!targetUid) return [];
 
+    // FIREBASE HIT: Mengambil semua perangkat milik UID target.
     const snap = await getDocs(query(tokensRef, where('uid', '==', targetUid)));
     return [...new Set(snap.docs.map((d) => d.data()?.token).filter(isValidExpoPushToken))];
   }
@@ -186,6 +191,7 @@ const resolveTargetExpoTokens = async (payload, senderUid) => {
       if (sessionSnap.exists()) sessionClass = cleanText(sessionSnap.data()?.kelas);
     }
 
+    // FIREBASE HIT: Membaca registry untuk memilih penerima sesuai kelas/role.
     const snap = await getDocs(tokensRef);
     const targetTokens = [];
     snap.forEach((docSnap) => {
@@ -222,6 +228,7 @@ const resolveTargetExpoTokens = async (payload, senderUid) => {
       }
     }
 
+    // FIREBASE HIT: Fallback membaca registry token ketika target eksplisit tidak tersedia.
     const snap = await getDocs(tokensRef);
     const matchedTokens = [];
     const fallbackAsistenTokens = [];
@@ -251,6 +258,7 @@ const resolveTargetExpoTokens = async (payload, senderUid) => {
  * @returns {Promise<{ ok: boolean, sentCount?: number, message?: string }>}
  */
 export const dispatchRemotePushNotification = async (payload) => {
+  // Membentuk payload presentasi sebelum melakukan query penerima.
   try {
     const senderUid = auth.currentUser?.uid || '';
     if (!senderUid || !payload?.type) {
@@ -313,6 +321,7 @@ export const dispatchRemotePushNotification = async (payload) => {
     let sentCount = 0;
     for (let i = 0; i < messages.length; i += 100) {
       const chunk = messages.slice(i, i + 100);
+      // EXTERNAL API HIT: Mengirim satu batch pesan ke Expo Push API.
       const response = await fetch(EXPO_PUSH_API_URL, {
         method: 'POST',
         headers: {
