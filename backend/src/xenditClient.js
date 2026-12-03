@@ -77,6 +77,7 @@ async function createXenditInvoice({
     id: data.id,
     external_id: data.external_id,
     invoice_url: data.invoice_url,
+    amount: data.amount,
     status: data.status,
     expiry_date: data.expiry_date,
   };

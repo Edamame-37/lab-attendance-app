@@ -17,6 +17,8 @@ const {
 } = require('./xenditClient');
 
 const { sendPushToUsers } = require('./pushClient');
+const { canManageSession, isAsisten, isAslab } = require('./notificationAuthorization');
+const { PaymentIdentityError, validateInvoiceIdentity } = require('./paymentValidation');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -24,7 +26,27 @@ const PORT = process.env.PORT || 4000;
 const fines = adminDb.collection('fines');
 const payments = adminDb.collection('payment_transactions');
 
-app.use(cors());
+const allowedOrigins = String(process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+      return;
+    }
+
+    callback(new Error('Origin tidak diizinkan oleh kebijakan CORS.'));
+  },
+}));
+app.use((error, _req, res, next) => {
+  if (error?.message === 'Origin tidak diizinkan oleh kebijakan CORS.') {
+    return res.status(403).json({ message: error.message });
+  }
+  return next(error);
+});
 app.use(express.json({ limit: '1mb' }));
 
 // Health check.
@@ -86,6 +108,7 @@ async function updatePayment(externalId, invoice) {
     if (!paymentSnapshot.exists) return null;
 
     const payment = paymentSnapshot.data();
+    validateInvoiceIdentity(payment, invoice, externalId);
     const fineRef = fines.doc(payment.fineId);
     const fineSnapshot = await transaction.get(fineRef);
 
@@ -95,6 +118,14 @@ async function updatePayment(externalId, invoice) {
     const status = payment.status === 'success'
       ? 'success'
       : mappedStatus;
+
+    if (payment.status === status && payment.xenditStatus === (invoice.status || null)) {
+      return {
+        ...payment,
+        previousStatus: payment.status,
+        unchanged: true,
+      };
+    }
 
     const update = {
       status,
@@ -212,6 +243,10 @@ app.post('/api/payments/create', authenticate, async (req, res) => {
       failureRedirectUrl: process.env.XENDIT_FAILURE_REDIRECT_URL,
     });
 
+    if (invoice.external_id !== externalId || Number(invoice.amount) !== amount) {
+      throw new PaymentIdentityError('Identitas invoice baru dari Xendit tidak cocok.');
+    }
+
     await payments.doc(externalId).set({
       externalId,
       xenditInvoiceId: invoice.id,
@@ -282,6 +317,9 @@ app.get('/api/payments/status/:externalId', authenticate, async (req, res) => {
     });
   } catch (error) {
     console.error('Check payment error:', error);
+    if (error instanceof PaymentIdentityError) {
+      return res.status(502).json({ message: error.message });
+    }
     return res.status(500).json({ message: 'Gagal memeriksa status pembayaran.' });
   }
 });
@@ -313,14 +351,26 @@ app.post('/api/payments/webhook', async (req, res) => {
     return res.json({ received: true, status: updated.status });
   } catch (error) {
     console.error('Webhook error:', error);
+    if (error instanceof PaymentIdentityError) {
+      return res.status(400).json({ message: error.message });
+    }
     return res.status(500).json({ message: 'Gagal memproses webhook.' });
   }
 });
 
 // Mengambil daftar UID praktikan aktif pada kelas sesi terkait.
 async function getTargetStudentUidsForSession(sessionData) {
+  if (Array.isArray(sessionData?.daftarPesertaIds) && sessionData.daftarPesertaIds.length > 0) {
+    return [...new Set(sessionData.daftarPesertaIds.map(String).filter(Boolean))];
+  }
+
   const sessionClass = String(sessionData?.kelas || '').trim().toLowerCase();
-  const usersSnap = await adminDb.collection('users').get();
+  if (!sessionClass) return [];
+
+  const usersSnap = await adminDb
+    .collection('users')
+    .where('kelas', '==', sessionData.kelas)
+    .get();
   const matched = [];
 
   usersSnap.forEach((docSnap) => {
@@ -344,12 +394,18 @@ async function getTargetStudentUidsForSession(sessionData) {
   return matched;
 }
 
+async function getLabForSession(session) {
+  if (!session?.labId) return null;
+  const snapshot = await adminDb.collection('labs').doc(session.labId).get();
+  return snapshot.exists ? snapshot.data() : null;
+}
+
 // Endpoint terautentikasi untuk mengirim Remote Push Notification (FCM/Expo Push) sesuai event SRS-FT-13 & SRS-FT-24.
 app.post('/api/notifications/dispatch', authenticate, async (req, res) => {
   try {
     const { type, sessionId, requestId, fineId, decision } = req.body || {};
     const roles = await getUserRoles(req.user.uid);
-    const isStaff = roles.includes('asisten') || roles.includes('aslab');
+    const isStaff = isAsisten(roles) || isAslab(roles);
 
     if (type === 'session_opened' || type === 'schedule_changed') {
       if (!isStaff) {
@@ -365,6 +421,11 @@ app.post('/api/notifications/dispatch', authenticate, async (req, res) => {
       }
 
       const session = sessionSnap.data();
+      const lab = await getLabForSession(session);
+      if (!canManageSession({ uid: req.user.uid, roles, session, lab })) {
+        return res.status(403).json({ message: 'Anda tidak ditugaskan pada sesi atau laboratorium ini.' });
+      }
+
       const targetUids = (await getTargetStudentUidsForSession(session))
         .filter((uid) => uid !== req.user.uid);
 
@@ -374,7 +435,12 @@ app.post('/api/notifications/dispatch', authenticate, async (req, res) => {
         body: isOpened
           ? `${session.namaPraktikum || 'Praktikum'} (${session.kelas || ''}) di ${session.ruangLab || 'Lab'} telah dibuka. Segera lakukan presensi!`
           : `Jadwal ${session.namaPraktikum || 'Praktikum'} (${session.kelas || ''}) diperbarui: ${session.hari || ''}, ${session.jamMulai || ''} - ${session.jamSelesai || ''}.`,
-        data: { type, sessionId },
+        data: {
+          type,
+          sessionId,
+          route: isOpened ? '/presensi-lokasi' : '/(tabs)',
+          eventKey: `${type}:${sessionId}`,
+        },
       });
 
       return res.json({ ok: true, ...summary });
@@ -394,12 +460,25 @@ app.post('/api/notifications/dispatch', authenticate, async (req, res) => {
       }
 
       const leave = leaveSnap.data();
+      const sessionSnap = await adminDb.collection('sessions').doc(leave.sessionId || '').get();
+      const session = sessionSnap.exists ? sessionSnap.data() : null;
+      const lab = await getLabForSession(session);
+      if (!canManageSession({ uid: req.user.uid, roles, session, lab })) {
+        return res.status(403).json({ message: 'Anda tidak ditugaskan untuk meninjau izin ini.' });
+      }
+
       const finalDecision = decision || leave.status;
       const isApproved = finalDecision === 'approved';
       const summary = await sendPushToUsers(adminDb, [leave.studentId], {
         title: isApproved ? 'Pengajuan Izin Disetujui ✅' : 'Pengajuan Izin Ditolak ❌',
         body: `Pengajuan izin Anda untuk ${leave.sessionName || 'Praktikum'} telah ${isApproved ? 'DISETUJUI' : 'DITOLAK'} oleh asisten.`,
-        data: { type: 'leave_decision', requestId, decision: finalDecision },
+        data: {
+          type: 'leave_decision',
+          requestId,
+          decision: finalDecision,
+          route: '/status-izin',
+          eventKey: `leave_decision:${requestId}:${finalDecision}`,
+        },
       });
 
       return res.json({ ok: true, ...summary });
@@ -440,7 +519,13 @@ app.post('/api/notifications/dispatch', authenticate, async (req, res) => {
       const summary = await sendPushToUsers(adminDb, assistantUids, {
         title: 'Pengajuan Izin Baru 📝',
         body: `${leave.studentName || 'Praktikan'} mengajukan izin untuk ${leave.sessionName || 'Praktikum'}. Ketuk untuk meninjau.`,
-        data: { type: 'new_leave_request', requestId, sessionId: leave.sessionId || null },
+        data: {
+          type: 'new_leave_request',
+          requestId,
+          sessionId: leave.sessionId || null,
+          route: '/review-izin',
+          eventKey: `new_leave_request:${requestId}`,
+        },
       });
 
       return res.json({ ok: true, ...summary });
@@ -457,14 +542,28 @@ app.post('/api/notifications/dispatch', authenticate, async (req, res) => {
       }
 
       const fine = fineSnap.data();
-      if (fine.studentId !== req.user.uid && !isStaff) {
-        return res.status(403).json({ message: 'Akses tagihan denda ditolak.' });
+      if (fine.studentId !== req.user.uid) {
+        if (!isStaff) {
+          return res.status(403).json({ message: 'Akses tagihan denda ditolak.' });
+        }
+
+        const sessionSnap = await adminDb.collection('sessions').doc(fine.sessionId || '').get();
+        const session = sessionSnap.exists ? sessionSnap.data() : null;
+        const lab = await getLabForSession(session);
+        if (!canManageSession({ uid: req.user.uid, roles, session, lab })) {
+          return res.status(403).json({ message: 'Anda tidak ditugaskan pada tagihan sesi ini.' });
+        }
       }
 
       const summary = await sendPushToUsers(adminDb, [fine.studentId], {
         title: 'Tagihan Denda Baru',
         body: `Tagihan denda ${fine.sessionName || 'Praktikum'} sebesar ${formatRupiah(fine.amount)} telah diterbitkan.`,
-        data: { type: 'fine_created', fineId },
+        data: {
+          type: 'fine_created',
+          fineId,
+          route: '/tagihan-denda',
+          eventKey: `fine_created:${fineId}`,
+        },
       });
 
       return res.json({ ok: true, ...summary });

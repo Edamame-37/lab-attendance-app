@@ -2,7 +2,8 @@
  * Service pembayaran client untuk backend Xendit dan subscription status di Firestore.
  * Secret Xendit tidak pernah digunakan di mobile; client hanya mengirim Firebase ID token.
  */
-import { auth, db } from '../config/firebase';
+import { db } from '../config/firebase';
+import { backendRequest, getBackendApiUrl } from './backendApi';
 import {
   collection,
   onSnapshot,
@@ -10,66 +11,9 @@ import {
   where,
 } from 'firebase/firestore';
 
-// Menghapus trailing slash agar penggabungan endpoint tidak menghasilkan double slash.
-const PAYMENT_API_URL = process.env.EXPO_PUBLIC_PAYMENT_API_URL?.replace(
-  /\/+$/,
-  ''
-);
-
-/** Memastikan base URL backend tersedia sebelum request dilakukan. */
-function getPaymentApiUrl() {
-  // Konfigurasi kosong harus gagal dengan pesan eksplisit, bukan request ke URL invalid.
-  if (!PAYMENT_API_URL) {
-    throw new Error(
-      'EXPO_PUBLIC_PAYMENT_API_URL belum dikonfigurasi untuk layanan pembayaran.'
-    );
-  }
-
-  // Mengembalikan URL yang sudah dinormalisasi.
-  return PAYMENT_API_URL;
-}
-
-/** FIREBASE AUTH: Mengambil ID token pengguna sebagai Bearer token backend. */
-async function getAuthToken() {
-  // Auth instance menyimpan user yang sedang login.
-  const currentUser = auth.currentUser;
-
-  // Backend tidak boleh dipanggil tanpa identitas pengguna.
-  if (!currentUser) {
-    throw new Error('Silakan login terlebih dahulu.');
-  }
-
-  // FIREBASE HIT: SDK dapat me-refresh token sebelum mengembalikannya.
-  return currentUser.getIdToken();
-}
-
 /** BACKEND HIT: Mengirim request terautentikasi ke payment backend. */
 async function paymentRequest(endpoint, options = {}) {
-  // Mengambil token terbaru untuk setiap operasi sensitif.
-  const token = await getAuthToken();
-
-  // Menggabungkan opsi caller dengan header autentikasi wajib.
-  const response = await fetch(`${getPaymentApiUrl()}${endpoint}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      ...(options.headers || {}),
-    },
-  });
-
-  // Response non-JSON dipetakan menjadi object kosong agar error handling tetap aman.
-  const result = await response.json().catch(() => ({}));
-
-  // Mengubah response HTTP gagal menjadi exception domain.
-  if (!response.ok) {
-    throw new Error(
-      result.message || 'Layanan pembayaran sedang bermasalah.'
-    );
-  }
-
-  // Mengembalikan payload backend yang sudah diparse.
-  return result;
+  return backendRequest(endpoint, options);
 }
 
 /** Membuat invoice/transaksi pembayaran untuk satu dokumen denda. */
@@ -167,7 +111,7 @@ export function subscribeStudentFinesRealtime(
 /** BACKEND HIT: Health check untuk memastikan payment backend dapat dijangkau. */
 export async function checkPaymentBackend() {
   // Endpoint health tidak membutuhkan payload.
-  const response = await fetch(`${getPaymentApiUrl()}/health`);
+  const response = await fetch(`${getBackendApiUrl()}/health`);
 
   // Status non-2xx dianggap backend tidak siap.
   if (!response.ok) {
