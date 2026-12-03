@@ -13,7 +13,7 @@ import AslabDashboardScreen from '@/screens/aslab/AslabDashboardScreen';
 
 export default function AslabDashboardRoute(): React.JSX.Element {
   return (
-    <RoleRouteGuard allowedRole={'aslab' as any}>
+    <RoleRouteGuard allowedRole="aslab">
       <AslabDashboardScreen />
     </RoleRouteGuard>
   );

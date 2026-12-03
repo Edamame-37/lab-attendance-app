@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Linking } from 'react-native';
-import { getAuth } from 'firebase/auth';
+import type { Auth } from 'firebase/auth';
+import { auth } from '../config/firebase';
 import { subscribeStudentFines } from '../services/fineService';
 import {
   createFinePaymentTransaction,
@@ -25,7 +26,7 @@ type Fine = {
   [key: string]: unknown;
 };
 
-const firebaseAuth = getAuth();
+const firebaseAuth = auth as Auth;
 
 export default function TagihanDendaRoute() {
   const [fines, setFines] = useState<Fine[]>([]);

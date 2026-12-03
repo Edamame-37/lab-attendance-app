@@ -60,6 +60,7 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
  * Inisialisasi Firebase Auth dengan AsyncStorage persistence untuk React Native.
  * Pada lingkungan Web, digunakan persistensi standar browser.
  */
+/** @type {import('firebase/auth').Auth} */
 let auth;
 try {
   if (Platform.OS === 'web') {

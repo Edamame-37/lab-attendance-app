@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
-import { getAuth } from 'firebase/auth';
+import type { Auth } from 'firebase/auth';
+import { auth } from '../config/firebase';
 import { subscribeStudentPaymentTransactions } from '../services/paymentService';
 import PaymentHistoryScreen from '../screens/praktikan/PaymentHistoryScreen';
 
@@ -17,12 +18,14 @@ type Payment = {
   paidAt?: any;
 };
 
+const firebaseAuth = auth as Auth;
+
 export default function RiwayatPembayaranRoute() {
   const [payments, setPayments] = useState<Payment[]>([]);
-  const [loading, setLoading] = useState(Boolean(getAuth().currentUser));
+  const [loading, setLoading] = useState(Boolean(firebaseAuth.currentUser));
 
   useEffect(() => {
-    const currentUser = getAuth().currentUser;
+    const currentUser = firebaseAuth.currentUser;
 
     if (!currentUser) {
       return;
