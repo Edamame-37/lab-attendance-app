@@ -4,10 +4,12 @@ import type { Auth } from 'firebase/auth';
 import { auth } from '../config/firebase';
 import { subscribeStudentFines } from '../services/fineService';
 import {
+  checkPaymentBackend,
   createFinePaymentTransaction,
   syncPaymentStatus,
 } from '../services/paymentService';
 import FinePaymentScreen from '../screens/praktikan/FinePaymentScreen';
+import { RoleRouteGuard } from '../components/navigation/RoleRouteGuard';
 
 type Fine = {
   id: string;
@@ -27,6 +29,28 @@ type Fine = {
 };
 
 const firebaseAuth = auth as Auth;
+
+// Menghasilkan pesan yang lebih jelas saat backend tidak terjangkau atau timeout.
+const resolvePaymentErrorMessage = async (
+  error: unknown,
+  fallback: string
+): Promise<string> => {
+  const isConnectivityError =
+    error instanceof Error &&
+    (error.name === 'AbortError' ||
+      error instanceof TypeError ||
+      /tidak dapat dihubungi|waktu permintaan/i.test(error.message));
+
+  if (isConnectivityError) {
+    try {
+      await checkPaymentBackend();
+    } catch {
+      return 'Layanan pembayaran sedang tidak dapat dihubungi. Periksa koneksi internet Anda lalu coba lagi.';
+    }
+  }
+
+  return error instanceof Error ? error.message : fallback;
+};
 
 export default function TagihanDendaRoute() {
   const [fines, setFines] = useState<Fine[]>([]);
@@ -70,9 +94,10 @@ export default function TagihanDendaRoute() {
     } catch (error: unknown) {
       Alert.alert(
         'Pembayaran Gagal',
-        error instanceof Error
-          ? error.message
-          : 'Tidak dapat membuat pembayaran.'
+        await resolvePaymentErrorMessage(
+          error,
+          'Tidak dapat membuat pembayaran.'
+        )
       );
     } finally {
       setPaying(false);
@@ -103,9 +128,10 @@ export default function TagihanDendaRoute() {
     } catch (error: unknown) {
       Alert.alert(
         'Gagal Memeriksa Status',
-        error instanceof Error
-          ? error.message
-          : 'Tidak dapat memeriksa status pembayaran.'
+        await resolvePaymentErrorMessage(
+          error,
+          'Tidak dapat memeriksa status pembayaran.'
+        )
       );
     } finally {
       setPaying(false);
@@ -113,11 +139,13 @@ export default function TagihanDendaRoute() {
   };
 
   return (
-    <FinePaymentScreen
-      fines={fines as never[]}
-      onPay={handlePay}
-      onCheckStatus={handleCheckStatus}
-      loading={loading || paying}
-    />
+    <RoleRouteGuard allowedRole="praktikan">
+      <FinePaymentScreen
+        fines={fines as never[]}
+        onPay={handlePay}
+        onCheckStatus={handleCheckStatus}
+        loading={loading || paying}
+      />
+    </RoleRouteGuard>
   );
 }

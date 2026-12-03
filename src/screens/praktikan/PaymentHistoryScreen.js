@@ -1,5 +1,4 @@
-
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,8 +6,16 @@ import {
   FlatList,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { SegmentedControl } from '@/components/common/SegmentedControl';
 import { useApp } from '@/context/AppContext';
 import { radius, spacing } from '@/theme';
+
+const PAYMENT_FILTERS = [
+  { value: 'all', label: 'Semua' },
+  { value: 'success', label: 'Success' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'failed', label: 'Failed' },
+];
 
 const formatRupiah = (amount) => {
   return new Intl.NumberFormat('id-ID', {
@@ -33,24 +40,24 @@ const formatDate = (date) => {
 const getStatus = (status, tema) => {
   if (status === 'success') {
     return {
-      label: 'Berhasil',
+      label: 'SUCCESS',
       color: tema.statusHadir,
-      background: tema.accentSurface,
+      background: tema.statusHadirSurface,
     };
   }
 
   if (status === 'pending') {
     return {
-      label: 'Menunggu',
+      label: 'PENDING',
       color: tema.statusSakit,
-      background: tema.surfaceRaised,
+      background: tema.statusSakitSurface,
     };
   }
 
   return {
-    label: 'Gagal',
+    label: 'FAILED',
     color: '#DC2626',
-    background: tema.surfaceRaised,
+    background: 'rgba(220, 38, 38, 0.12)',
   };
 };
 
@@ -64,6 +71,9 @@ const getStatus = (status, tema) => {
  *     amount?: number,
  *     status?: string,
  *     paymentMethod?: string | null,
+ *     paymentChannel?: string | null,
+ *     billedAt?: any,
+ *     expiresAt?: any,
  *     createdAt?: any,
  *     paidAt?: any
  *   }>,
@@ -75,6 +85,16 @@ export default function PaymentHistoryScreen({
   loading = false,
 }) {
   const { tema } = useApp();
+  const [activeFilter, setActiveFilter] = useState('all');
+
+  // Filter hanya memengaruhi tampilan; data Firestore dan listener realtime tetap utuh.
+  const filteredPayments = useMemo(() => {
+    if (activeFilter === 'all') return payments;
+
+    return payments.filter(
+      (payment) => (payment.status || 'failed') === activeFilter
+    );
+  }, [payments, activeFilter]);
 
   const renderPayment = ({ item }) => {
     const status = getStatus(item.status, tema);
@@ -118,6 +138,15 @@ export default function PaymentHistoryScreen({
 
         <View style={styles.row}>
           <Text style={[styles.label, { color: tema.textSecondary }]}>
+            Tanggal tagihan
+          </Text>
+          <Text style={[styles.value, { color: tema.textPrimary }]}>
+            {formatDate(item.billedAt || item.createdAt)}
+          </Text>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={[styles.label, { color: tema.textSecondary }]}>
             Metode pembayaran
           </Text>
           <Text style={[styles.value, { color: tema.textPrimary }]}>
@@ -127,10 +156,19 @@ export default function PaymentHistoryScreen({
 
         <View style={styles.row}>
           <Text style={[styles.label, { color: tema.textSecondary }]}>
+            Kanal pembayaran
+          </Text>
+          <Text style={[styles.value, { color: tema.textPrimary }]}>
+            {item.paymentChannel || '-'}
+          </Text>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={[styles.label, { color: tema.textSecondary }]}>
             Tanggal transaksi
           </Text>
           <Text style={[styles.value, { color: tema.textPrimary }]}>
-            {formatDate(item.createdAt || item.paidAt)}
+            {formatDate(item.paidAt || item.createdAt)}
           </Text>
         </View>
       </View>
@@ -150,8 +188,16 @@ export default function PaymentHistoryScreen({
         Daftar transaksi pembayaran denda praktikum.
       </Text>
 
+      <View style={styles.filterRow}>
+        <SegmentedControl
+          options={PAYMENT_FILTERS}
+          selectedValue={activeFilter}
+          onSelect={setActiveFilter}
+        />
+      </View>
+
       <FlatList
-        data={payments}
+        data={filteredPayments}
         keyExtractor={(item, index) =>
           String(item.id || item.externalId || index)
         }
@@ -161,13 +207,19 @@ export default function PaymentHistoryScreen({
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Text style={[styles.emptyTitle, { color: tema.textPrimary }]}>
-              {loading ? 'Memuat Riwayat...' : 'Belum Ada Riwayat Pembayaran'}
+              {loading
+                ? 'Memuat Riwayat...'
+                : activeFilter === 'all'
+                  ? 'Belum Ada Riwayat Pembayaran'
+                  : 'Tidak Ada Transaksi pada Filter Ini'}
             </Text>
 
             <Text style={[styles.emptyText, { color: tema.textSecondary }]}>
               {loading
                 ? 'Sedang mengambil data transaksi.'
-                : 'Transaksi pembayaranmu akan muncul di sini.'}
+                : activeFilter === 'all'
+                  ? 'Transaksi pembayaranmu akan muncul di sini.'
+                  : 'Coba pilih filter status pembayaran yang lain.'}
             </Text>
           </View>
         }
@@ -179,6 +231,9 @@ export default function PaymentHistoryScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
     padding: spacing.gutter,
   },
   title: {
@@ -189,6 +244,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     marginTop: 4,
+    marginBottom: spacing.lg,
+  },
+  filterRow: {
     marginBottom: spacing.lg,
   },
   listContent: {

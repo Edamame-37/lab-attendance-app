@@ -35,25 +35,25 @@ const getStatusInfo = (status, tema) => {
   switch (status) {
     case 'success':
       return {
-        label: 'Lunas',
+        label: 'SUCCESS',
         color: tema.statusHadir,
-        background: tema.accentSurface,
+        background: tema.statusHadirSurface,
       };
     case 'pending':
       return {
-        label: 'Menunggu Pembayaran',
+        label: 'PENDING',
         color: tema.statusSakit,
-        background: tema.surfaceRaised,
+        background: tema.statusSakitSurface,
       };
     case 'failed':
       return {
-        label: 'Gagal',
+        label: 'FAILED',
         color: '#DC2626',
-        background: tema.surfaceRaised,
+        background: 'rgba(220, 38, 38, 0.12)',
       };
     default:
       return {
-        label: 'Belum Dibayar',
+        label: 'BELUM DIBAYAR',
         color: tema.textMuted,
         background: tema.surfaceRaised,
       };
@@ -216,6 +216,9 @@ export default function FinePaymentScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
     padding: spacing.gutter,
   },
   title: {
