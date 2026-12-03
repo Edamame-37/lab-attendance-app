@@ -4,6 +4,9 @@
  * @description Layanan Firestore terpusat untuk CRUD Sesi & Kelas, Presensi Terintegrasi 1x,
  * dan Sinkronisasi Real-Time (SRS-FT-02, SRS-FT-03, SRS-FT-04).
  * Sesuai panduan revisi resmi ppk praktikum.pdf.
+ *
+ * Penanda FIREBASE HIT pada file ini menunjukkan operasi network/database langsung.
+ * Helper lain menyiapkan payload atau menjalankan aturan domain sebelum hit tersebut.
  */
 
 import {
@@ -239,10 +242,12 @@ export const isStudentEnrolledInSession = (sessionData, studentId, studentClass 
     });
   }
 
+  // PEMBAGIAN PRAKTIKAN PRIORITAS 1: daftar peserta eksplisit mengalahkan fallback kelas.
   if (enrolledIds.size > 0) {
     return Boolean(cleanUid && enrolledIds.has(cleanUid));
   }
 
+  // PEMBAGIAN PRAKTIKAN PRIORITAS 2: tanpa daftar eksplisit, cocokkan kelas profil dan sesi.
   const cleanStudentClass = String(studentClass || '').trim();
   const cleanSessionClass = String(sessionData.kelas || '').trim();
   return !cleanSessionClass || !cleanStudentClass || cleanSessionClass === cleanStudentClass;
@@ -261,6 +266,7 @@ export const canAsprakManageLab = (labData, userId) => {
   if (!labData || labData.isActive === false || !userId) {
     return false;
   }
+  // PEMBAGIAN ASPRAK: asprakIds menjadi sumber hak pengelolaan lab pada runtime.
   const assignedIds = Array.isArray(labData.asprakIds)
     ? labData.asprakIds.filter((id) => typeof id === 'string' && id.trim())
     : [];
@@ -489,12 +495,13 @@ export const filterSessionsForAsprak = (sessions = [], labs = [], asprakUid) => 
   const cleanUid = String(asprakUid || '').trim();
   if (!cleanUid) return sessions.filter(isSessionAssigned);
 
-  // Prioritas utama: sesi yang secara eksplisit ditugaskan kepada Asprak ini
+  // PEMBAGIAN ASPRAK PRIORITAS 1: session.asistenId adalah ownership paling spesifik.
   const explicitlyOwned = sessions.filter((session) => session?.asistenId === cleanUid);
   if (explicitlyOwned.length > 0) {
     return explicitlyOwned;
   }
 
+  // PEMBAGIAN ASPRAK PRIORITAS 2: turunkan lab binaan dari labs.asprakIds.
   const assignedLabIds = new Set(
     (labs || [])
       .filter((lab) => Array.isArray(lab.asprakIds) && lab.asprakIds.includes(cleanUid))
