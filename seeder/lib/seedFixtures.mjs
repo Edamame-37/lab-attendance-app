@@ -15,6 +15,7 @@
  * disusun 100% selaras dengan kontrak `firestore.rules` dan `src/types/index.ts`.
  */
 
+import 'dotenv/config';
 import { geoPoint, timestamp } from './firestoreClient.mjs';
 
 /**
@@ -57,6 +58,18 @@ export const SEED_IDS = {
  */
 const tsWib = (isoWib) => timestamp(new Date(isoWib));
 
+const getSeedDefaultPassword = () => {
+  const password = process.env.SEED_DEFAULT_PASSWORD;
+
+  if (!password?.trim()) {
+    throw new Error(
+      'SEED_DEFAULT_PASSWORD belum dikonfigurasi. Tambahkan variabel tersebut ke .env.'
+    );
+  }
+
+  return password;
+};
+
 /**
  * 1. Fixture koleksi `users` (Aslab, Asprak, 3 Praktikan kelas A & 2 Praktikan kelas B).
  * Menambahkan Praktikan A3 & B2 agar setiap sesi selesai memuat variasi lengkap:
@@ -64,10 +77,11 @@ const tsWib = (isoWib) => timestamp(new Date(isoWib));
  */
 export const buildUserRecords = () => {
   const createdAt = tsWib('2026-11-30T08:00:00+07:00');
+  const seedDefaultPassword = getSeedDefaultPassword();
   const users = [
     {
       id: SEED_IDS.users.aslab,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.aslab,
         email: 'seed.aslab@praktikum.test',
@@ -84,7 +98,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.asprak,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.asprak,
         email: 'seed.asprak@praktikum.test',
@@ -101,7 +115,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanA1,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanA1,
         email: 'seed.praktikan.a1@praktikum.test',
@@ -118,7 +132,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanA2,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanA2,
         email: 'seed.praktikan.a2@praktikum.test',
@@ -135,7 +149,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanA3,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanA3,
         email: 'seed.praktikan.a3@praktikum.test',
@@ -152,7 +166,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanB1,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanB1,
         email: 'seed.praktikan.b1@praktikum.test',
@@ -169,7 +183,7 @@ export const buildUserRecords = () => {
     },
     {
       id: SEED_IDS.users.praktikanB2,
-      password: 'seedpassword123',
+      password: seedDefaultPassword,
       data: {
         uid: SEED_IDS.users.praktikanB2,
         email: 'seed.praktikan.b2@praktikum.test',
@@ -701,6 +715,7 @@ export const buildLeaveRequestRecords = () => {
         studentNim: '24060124120101',
         sessionId: SEED_IDS.sessions.rplW1P2,
         sessionName: 'Seed Praktikum Mobile — Pertemuan 2',
+        labId: SEED_IDS.labs.rpl,
         reason: 'Izin tidak hadir karena harus mengikuti pemeriksaan kesehatan di klinik kampus.',
         aiCategory: 'netral',
         aiStatus: 'predicted',
@@ -721,6 +736,7 @@ export const buildLeaveRequestRecords = () => {
         studentNim: '24060124120102',
         sessionId: SEED_IDS.sessions.rplW2P3,
         sessionName: 'Seed Praktikum Mobile — Pertemuan 3',
+        labId: SEED_IDS.labs.rpl,
         reason: 'Izin mewakili fakultas pada lomba pemrograman tingkat nasional.',
         aiCategory: 'positif',
         aiStatus: 'predicted',
@@ -741,6 +757,7 @@ export const buildLeaveRequestRecords = () => {
         studentNim: '24060124120202',
         sessionId: SEED_IDS.sessions.jarkomW1P1,
         sessionName: 'Seed Praktikum Jarkom — Pertemuan 1',
+        labId: SEED_IDS.labs.jarkom,
         reason: 'Bangun kesiangan dan lupa membawa perlengkapan praktikum.',
         aiCategory: 'negatif',
         aiStatus: 'predicted',
@@ -946,7 +963,7 @@ export const buildPaymentTransactionRecords = () => {
 };
 
 /**
- * 8. Fixture koleksi `users/{uid}/push_tokens` dan `device_push_tokens`.
+ * 8. Fixture koleksi privat `users/{uid}/push_tokens`.
  */
 export const buildPushTokenRecords = () => {
   const updatedAt = tsWib('2026-12-01T08:50:00+07:00');
@@ -956,8 +973,6 @@ export const buildPushTokenRecords = () => {
       docId: 'ExponentPushToken_seed-praktikan-a1_',
       token: 'ExponentPushToken[seed-praktikan-a1]',
       platform: 'android',
-      kelas: 'A',
-      roles: ['praktikan'],
       deviceName: 'Seed Android Praktikan A1',
     },
     {
@@ -965,8 +980,6 @@ export const buildPushTokenRecords = () => {
       docId: 'ExponentPushToken_seed-asprak-1_',
       token: 'ExponentPushToken[seed-asprak-1]',
       platform: 'android',
-      kelas: '',
-      roles: ['asisten'],
       deviceName: 'Seed Android Asprak RPL',
     },
   ];
@@ -980,19 +993,6 @@ export const buildPushTokenRecords = () => {
         uid: device.uid,
         token: device.token,
         platform: device.platform,
-        deviceName: device.deviceName,
-        updatedAt,
-      },
-    });
-    records.push({
-      id: device.docId,
-      path: `device_push_tokens/${device.docId}`,
-      data: {
-        uid: device.uid,
-        token: device.token,
-        platform: device.platform,
-        kelas: device.kelas,
-        roles: device.roles,
         deviceName: device.deviceName,
         updatedAt,
       },

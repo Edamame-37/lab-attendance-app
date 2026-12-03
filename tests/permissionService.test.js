@@ -77,6 +77,7 @@ describe('permissionService duplicate leave request handling', () => {
         studentNim: '9999999999',
         sessionId: 'sesi-1',
         sessionName: 'Praktikum Testing',
+        labId: 'lab-1',
         reason: 'Sedang sakit dan perlu istirahat di rumah.',
       });
 

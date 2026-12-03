@@ -4,6 +4,9 @@
  * @description Layanan Firestore terpusat untuk CRUD Sesi & Kelas, Presensi Terintegrasi 1x,
  * dan Sinkronisasi Real-Time (SRS-FT-02, SRS-FT-03, SRS-FT-04).
  * Sesuai panduan revisi resmi ppk praktikum.pdf.
+ *
+ * Penanda FIREBASE HIT pada file ini menunjukkan operasi network/database langsung.
+ * Helper lain menyiapkan payload atau menjalankan aturan domain sebelum hit tersebut.
  */
 
 import {
@@ -239,10 +242,12 @@ export const isStudentEnrolledInSession = (sessionData, studentId, studentClass 
     });
   }
 
+  // PEMBAGIAN PRAKTIKAN PRIORITAS 1: daftar peserta eksplisit mengalahkan fallback kelas.
   if (enrolledIds.size > 0) {
     return Boolean(cleanUid && enrolledIds.has(cleanUid));
   }
 
+  // PEMBAGIAN PRAKTIKAN PRIORITAS 2: tanpa daftar eksplisit, cocokkan kelas profil dan sesi.
   const cleanStudentClass = String(studentClass || '').trim();
   const cleanSessionClass = String(sessionData.kelas || '').trim();
   return !cleanSessionClass || !cleanStudentClass || cleanSessionClass === cleanStudentClass;
@@ -261,6 +266,7 @@ export const canAsprakManageLab = (labData, userId) => {
   if (!labData || labData.isActive === false || !userId) {
     return false;
   }
+  // PEMBAGIAN ASPRAK: asprakIds menjadi sumber hak pengelolaan lab pada runtime.
   const assignedIds = Array.isArray(labData.asprakIds)
     ? labData.asprakIds.filter((id) => typeof id === 'string' && id.trim())
     : [];
@@ -489,12 +495,13 @@ export const filterSessionsForAsprak = (sessions = [], labs = [], asprakUid) => 
   const cleanUid = String(asprakUid || '').trim();
   if (!cleanUid) return sessions.filter(isSessionAssigned);
 
-  // Prioritas utama: sesi yang secara eksplisit ditugaskan kepada Asprak ini
+  // PEMBAGIAN ASPRAK PRIORITAS 1: session.asistenId adalah ownership paling spesifik.
   const explicitlyOwned = sessions.filter((session) => session?.asistenId === cleanUid);
   if (explicitlyOwned.length > 0) {
     return explicitlyOwned;
   }
 
+  // PEMBAGIAN ASPRAK PRIORITAS 2: turunkan lab binaan dari labs.asprakIds.
   const assignedLabIds = new Set(
     (labs || [])
       .filter((lab) => Array.isArray(lab.asprakIds) && lab.asprakIds.includes(cleanUid))
@@ -1331,8 +1338,94 @@ export const getStudentAttendanceHistory = async (studentId) => {
 /**
  * Mendengarkan pembaruan seluruh sesi praktikum secara real-time
  */
-export const subscribeToSessions = (onUpdate, onError) => {
-  const q = query(collection(db, COLLECTIONS.SESSIONS));
+export const subscribeToSessions = (
+  onUpdate,
+  onError,
+  { role = '', userId = '' } = {}
+) => {
+  let q;
+
+  if (role === 'aslab') {
+    q = query(collection(db, COLLECTIONS.SESSIONS));
+  } else if (role === 'asisten' && userId) {
+    const sourceSessions = new Map();
+    let assignedSessionUnsubscribers = [];
+    const emitMergedSessions = () => {
+      const merged = new Map();
+      sourceSessions.forEach((sessions) => {
+        sessions.forEach((session) => merged.set(session.id, session));
+      });
+      onUpdate([...merged.values()]);
+    };
+    const mapSessionSnapshot = (snapshot) => snapshot.docs.map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    }));
+
+    const ownedSessionsQuery = query(
+      collection(db, COLLECTIONS.SESSIONS),
+      where('asistenId', '==', userId)
+    );
+    const unsubscribeOwnedSessions = onSnapshot(
+      ownedSessionsQuery,
+      (snapshot) => {
+        sourceSessions.set('owned', mapSessionSnapshot(snapshot));
+        emitMergedSessions();
+      },
+      onError
+    );
+
+    const assignedLabsQuery = query(
+      collection(db, COLLECTIONS.LABS),
+      where('asprakIds', 'array-contains', userId)
+    );
+    const unsubscribeAssignedLabs = onSnapshot(
+      assignedLabsQuery,
+      (snapshot) => {
+        assignedSessionUnsubscribers.forEach((unsubscribe) => unsubscribe());
+        assignedSessionUnsubscribers = [];
+        [...sourceSessions.keys()]
+          .filter((key) => key.startsWith('labs:'))
+          .forEach((key) => sourceSessions.delete(key));
+
+        const labIds = snapshot.docs.map((labDoc) => labDoc.id);
+        for (let index = 0; index < labIds.length; index += 30) {
+          const chunk = labIds.slice(index, index + 30);
+          const sourceKey = `labs:${index / 30}`;
+          const assignedSessionsQuery = query(
+            collection(db, COLLECTIONS.SESSIONS),
+            where('labId', 'in', chunk)
+          );
+          assignedSessionUnsubscribers.push(onSnapshot(
+            assignedSessionsQuery,
+            (sessionSnapshot) => {
+              sourceSessions.set(sourceKey, mapSessionSnapshot(sessionSnapshot));
+              emitMergedSessions();
+            },
+            onError
+          ));
+        }
+
+        emitMergedSessions();
+      },
+      onError
+    );
+
+    return () => {
+      unsubscribeOwnedSessions();
+      unsubscribeAssignedLabs();
+      assignedSessionUnsubscribers.forEach((unsubscribe) => unsubscribe());
+    };
+  } else if (role === 'praktikan' && userId) {
+    q = query(
+      collection(db, COLLECTIONS.SESSIONS),
+      where('daftarPesertaIds', 'array-contains', userId)
+    );
+  } else {
+    onUpdate([]);
+    return () => {};
+  }
+
   return onSnapshot(
     q,
     (snapshot) => {

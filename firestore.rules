@@ -174,13 +174,14 @@ service cloud.firestore {
         data.aslabId == request.auth.uid;
     }
 
+    // ENFORCEMENT PEMBAGIAN ASPRAK: hanya Aslab atau Asisten pada `labs.asprakIds` yang dapat mengelola lab.
     function canManageSessionLab(labId) {
-      return isAsisten() &&
-        labId is string &&
+      return labId is string &&
         exists(/databases/$(database)/documents/labs/$(labId)) &&
-        get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []) is list &&
-        (get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []).size() == 0 ||
-          request.auth.uid in get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []));
+        (isAslab() ||
+          (hasRole('asisten') &&
+            get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []) is list &&
+            request.auth.uid in get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', [])));
     }
 
     // Memeriksa apakah pengguna merupakan Asprak yang secara eksplisit ditugaskan pada laboratorium.
@@ -191,6 +192,23 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/labs/$(labId)) &&
         get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []) is list &&
         request.auth.uid in get(/databases/$(database)/documents/labs/$(labId)).data.get('asprakIds', []);
+    }
+
+    function canReadLab(lab) {
+      return isAslab() ||
+        (isAsisten() && request.auth.uid in lab.get('asprakIds', [])) ||
+        (isPraktikan() && request.auth.uid in lab.get('studentIds', []));
+    }
+
+    function canReadSession(session) {
+      return isAslab() ||
+        (isAsisten() && session.get('asistenId', '') == request.auth.uid) ||
+        (isAsisten() && isAssignedAsprakOfLab(session.get('labId', ''))) ||
+        (isPraktikan() && request.auth.uid in session.get('daftarPesertaIds', []));
+    }
+
+    function canReviewLabData(labId) {
+      return isAslab() || (isAsisten() && isAssignedAsprakOfLab(labId));
     }
 
     function validSessionData(data) {
@@ -300,6 +318,8 @@ service cloud.firestore {
       );
     }
 
+    // ENFORCEMENT PEMBAGIAN PRAKTIKAN: daftarPesertaIds adalah sumber utama akses sesi.
+    // Fallback kelas hanya berlaku saat daftar peserta eksplisit masih kosong.
     // Memeriksa apakah praktikan yang sedang login terdaftar sebagai peserta sesi.
     // Mendukung penugasan multi-kelas lintas praktikum via `daftarPesertaIds`,
     // dengan fallback kecocokan `session.kelas == getUserData().kelas` jika daftar peserta kosong.
@@ -517,6 +537,7 @@ service cloud.firestore {
           'studentNim',
           'sessionId',
           'sessionName',
+          'labId',
           'reason',
           'aiCategory',
           'aiStatus',
@@ -534,6 +555,7 @@ service cloud.firestore {
           'studentNim',
           'sessionId',
           'sessionName',
+          'labId',
           'reason',
           'aiCategory',
           'aiStatus',
@@ -551,6 +573,8 @@ service cloud.firestore {
         leaveRequest.studentNim == getUserData().nomorInduk &&
         leaveRequest.sessionId is string &&
         leaveRequest.sessionName is string &&
+        leaveRequest.labId is string &&
+        leaveRequest.labId == session.labId &&
         leaveRequest.reason is string &&
         leaveRequest.reason.size() >= 10 &&
         leaveRequest.reason.size() <= 1000 &&
@@ -665,32 +689,6 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
-    // Validasi dokumen registry token perangkat lintas pengguna (tanpa PII) untuk pengiriman Expo Push API langsung
-    function validDevicePushTokenData(data) {
-      return data.keys().hasAll(['uid', 'token', 'platform', 'kelas', 'roles', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'token', 'platform', 'kelas', 'roles', 'deviceName', 'updatedAt']) &&
-        data.uid == request.auth.uid &&
-        data.token is string &&
-        (data.token.matches('^ExponentPushToken\\[.+\\]$') ||
-          data.token.matches('^ExpoPushToken\\[.+\\]$')) &&
-        data.platform in ['android', 'ios'] &&
-        data.kelas is string &&
-        data.roles is list &&
-        data.get('deviceName', '') is string &&
-        data.updatedAt == request.time;
-    }
-
-    match /device_push_tokens/{tokenId} {
-      // Dapat dibaca akun aktif untuk merutekan Expo Push Notification tanpa bergantung server lokal
-      allow read: if isActiveUser();
-
-      allow create, update: if isActiveUser() &&
-        validDevicePushTokenData(request.resource.data);
-
-      allow delete: if isActiveUser() &&
-        resource.data.uid == request.auth.uid;
-    }
-
     match /users/{userId} {
       allow read: if isOwner(userId);
 
@@ -730,7 +728,7 @@ service cloud.firestore {
     }
 
     match /labs/{labId} {
-      allow read: if isActiveUser();
+      allow read: if isActiveUser() && canReadLab(resource.data);
 
       allow create: if isAslab() &&
         validLabData(request.resource.data) &&
@@ -769,7 +767,7 @@ service cloud.firestore {
     }
 
     match /sessions/{sessionId} {
-      allow read: if isActiveUser();
+      allow read: if isActiveUser() && canReadSession(resource.data);
 
       allow create: if canManageSessionLab(request.resource.data.labId) &&
         validSessionData(request.resource.data) &&
@@ -822,13 +820,15 @@ service cloud.firestore {
     match /attendances/{attendanceId} {
       allow get: if isActiveUser() && (
         (isPraktikan() && attendanceId.matches('.*_' + request.auth.uid + '$')) ||
-        isAsisten() ||
+        isAslab() ||
+        (isAsisten() && canReviewLabData(resource.data.labId)) ||
         (exists(/databases/$(database)/documents/attendances/$(attendanceId)) &&
           resource.data.get('studentId', '') == request.auth.uid)
       );
 
       allow list: if isActiveUser() && (
-        isAsisten() ||
+        isAslab() ||
+        (isAsisten() && canReviewLabData(resource.data.labId)) ||
         resource.data.get('studentId', '') == request.auth.uid
       );
 
@@ -840,21 +840,21 @@ service cloud.firestore {
 
     match /leave_requests/{requestId} {
       allow get: if isActiveUser() && (
-      isAsisten() ||
+      canReviewLabData(resource.data.labId) ||
       (isPraktikan() &&
         requestId.matches('.*_' + request.auth.uid + '$')) ||
       resource.data.studentId == request.auth.uid
     );
 
     allow list: if isActiveUser() && (
-      isAsisten() ||
+      canReviewLabData(resource.data.labId) ||
       (isPraktikan() &&
         resource.data.studentId == request.auth.uid)
     );
 
       allow create: if isPraktikan() && validLeaveCreate(requestId);
 
-      allow update: if isAsisten() &&
+      allow update: if canReviewLabData(resource.data.labId) &&
         resource.data.status == 'pending' &&
         request.resource.data.status in ['approved', 'rejected'] &&
         request.resource.data.reviewedBy == getUserData().nama &&
@@ -873,14 +873,12 @@ service cloud.firestore {
       allow get: if isActiveUser() && (
         (isPraktikan() && fineId.matches('.*_' + request.auth.uid + '$')) ||
         isAslab() ||
-        isAsisten() ||
         (resource != null && resource.data.studentId == request.auth.uid)
       );
 
       allow list: if isActiveUser() && (
         resource.data.studentId == request.auth.uid ||
-        isAslab() ||
-        isAsisten()
+        isAslab()
       );
 
       allow create: if isPraktikan() && validFineCreate(fineId);

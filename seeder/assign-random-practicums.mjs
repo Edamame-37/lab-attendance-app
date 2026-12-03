@@ -15,6 +15,12 @@
  * 3. Dengan flag `--prune-unassigned`, sesi kelas yang tidak terbagi (mis. `E`/`F`) dihapus dari
  *    Firestore agar koleksi `sessions` hanya memuat 28 sesi yang terbagi dan `labs.jadwalMingguan`
  *    ikut tersinkronisasi.
+ *
+ * Command:
+ * - Preview aman: `npm run seed:assign-practicums:dry-run`
+ * - Terapkan pembagian: `npm run seed:assign-practicums`
+ * - Preview + hapus sesi tak terbagi: `npm run seed:assign-practicums:dry-run:prune`
+ * - Terapkan + hapus sesi tak terbagi: `npm run seed:assign-practicums:prune`
  */
 
 import path from 'node:path';
@@ -28,7 +34,7 @@ import {
   toFirestoreFields,
 } from './lib/firestoreClient.mjs';
 
-// Urutan kelas lengkap 7 praktikum yang dibagikan kepada 4 akun Asprak
+// PEMBAGIAN LAB: Hanya kelas A-D yang diproses oleh pembagian otomatis ini.
 const ASSIGNABLE_CLASSES = ['A', 'B', 'C', 'D'];
 
 // Pemetaan default Asprak pengampu per kelas agar akun uji utama langsung berpasangan:
@@ -126,6 +132,7 @@ const deleteDocumentPath = async (docPath, { baseUrl, headers }) => {
  * serta seluruh Praktikan yang memiliki `user.kelas` cocok dengan kelas tersebut.
  */
 export const buildClassBasedAssignments = (users) => {
+  // Pisahkan akun berdasarkan role; akun dual-role tetap dapat masuk kelompok praktikan.
   const isAslab = (u) => u.role === 'aslab' || (Array.isArray(u.roles) && u.roles.includes('aslab'));
   const isAsprak = (u) =>
     !isAslab(u) && (u.role === 'asisten' || (Array.isArray(u.roles) && u.roles.includes('asisten')));
@@ -136,7 +143,7 @@ export const buildClassBasedAssignments = (users) => {
   const aspraks = users.filter(isAsprak);
   const praktikans = users.filter(hasPraktikanRole);
 
-  // Pasangkan tiap kelas (A, B, C, D) ke 1 akun Asprak secara merata
+  // PEMBAGIAN ASPRAK: Pasangkan tiap kelas A-D ke satu akun Asprak secara eksklusif.
   const usedAsprakIds = new Set();
   const asprakByClass = new Map();
 
@@ -160,7 +167,7 @@ export const buildClassBasedAssignments = (users) => {
     }
   }
 
-  // Kelompokkan praktikan sesuai field `kelas` yang terdaftar pada profil masing-masing
+  // PEMBAGIAN PRAKTIKAN: Kelompokkan akun berdasarkan `users.kelas` yang dinormalisasi.
   const praktikansByClass = new Map(ASSIGNABLE_CLASSES.map((c) => [c, []]));
   for (const praktikan of praktikans) {
     const cleanClass = String(praktikan.kelas || '')
@@ -177,6 +184,7 @@ export const buildClassBasedAssignments = (users) => {
 };
 
 export const runAssignPracticumsByClass = async (argv = process.argv) => {
+  // `--dry-run` mencegah write; `--prune-unassigned` menghapus sesi kelas di luar pembagian.
   const flags = parseCliFlags(argv);
   const pruneUnassigned = argv.includes('--prune-unassigned');
   const projectId = loadProjectId();
@@ -211,6 +219,7 @@ export const runAssignPracticumsByClass = async (argv = process.argv) => {
     userAssignedLabsMap.get(uid).add(labId);
   };
 
+  // PEMBAGIAN INTI: Setiap kelas memperoleh Asprak dan seluruh praktikan dengan kelas yang sama.
   for (const classCode of ASSIGNABLE_CLASSES) {
     const asprak = asprakByClass.get(classCode);
     const classPraktikans = praktikansByClass.get(classCode) || [];
@@ -288,7 +297,7 @@ export const runAssignPracticumsByClass = async (argv = process.argv) => {
     return;
   }
 
-  // 1. Update seluruh dokumen sessions
+  // OUTPUT 1 — sessions: simpan Asprak pemilik serta daftar peserta eksplisit per kelas.
   let assignedCount = 0;
   let prunedCount = 0;
   let clearedCount = 0;
@@ -329,7 +338,7 @@ export const runAssignPracticumsByClass = async (argv = process.argv) => {
     `\n[SESSIONS] Diperbarui: ${assignedCount} ter-assign, ${prunedCount} dihapus (unassigned), ${clearedCount} tetap kosong`
   );
 
-  // 2. Update seluruh dokumen labs
+  // OUTPUT 2 — labs: sinkronkan asprakMembers/asprakIds dan studentMembers/studentIds.
   for (const lab of labs) {
     const asprakMembers = Array.from(labAspraksMap.get(lab.id)?.values() || []);
     const studentMembers = Array.from(labStudentsMap.get(lab.id)?.values() || []);
@@ -356,7 +365,7 @@ export const runAssignPracticumsByClass = async (argv = process.argv) => {
   }
   console.log(`[LABS] Diperbarui: ${labs.length} laboratorium`);
 
-  // 3. Update assignedLabIds pada seluruh akun users
+  // OUTPUT 3 — users: sinkronkan assignedLabIds agar profil mengetahui seluruh lab terkait.
   for (const userDoc of users) {
     const labSet = userAssignedLabsMap.get(userDoc.id) || new Set();
     await patchDocumentFields(

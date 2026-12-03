@@ -42,12 +42,6 @@
         }
       ],
       [
-        "react-native-maps",
-        {
-          "androidGoogleMapsApiKey": "AIzaSyAcLeL_-pgovcpETglel4e7QpIFKI84WBU"
-        }
-      ],
-      [
         "expo-location",
         {
           "locationWhenInUsePermission": "Aplikasi membutuhkan lokasi untuk menampilkan posisi pengguna dan memvalidasi lokasi laboratorium."

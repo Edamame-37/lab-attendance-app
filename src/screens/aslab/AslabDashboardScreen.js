@@ -73,7 +73,8 @@ export default function AslabDashboardScreen() {
       (err) => {
         console.warn('Gagal memuat labs dashboard:', err);
         setLoadingLabs(false);
-      }
+      },
+      { role: 'aslab' }
     );
 
     const unsubSessions = subscribeToSessions(
@@ -87,7 +88,8 @@ export default function AslabDashboardScreen() {
       (err) => {
         console.warn('Gagal memuat sessions dashboard:', err);
         setLoadingSessions(false);
-      }
+      },
+      { role: 'aslab' }
     );
 
     const unsubFines = subscribeAllFines(

@@ -79,8 +79,8 @@ export default function BulkInsertScreen() {
       setError(subscriptionError.message || 'Daftar laboratorium tidak dapat dimuat.');
       setIsLoadingLabs(false);
     },
-    { activeOnly: true },
-  ), []);
+    { activeOnly: true, role: 'aslab', userId: user?.uid || '' },
+  ), [user?.uid]);
 
   const activeState = typeStates[activeType];
   const fields = BULK_FIELD_CONFIG[activeType];
@@ -123,12 +123,14 @@ export default function BulkInsertScreen() {
       });
     }
     if (activeType === 'students') {
+      // PEMBAGIAN MANUAL PRAKTIKAN: simpan staging student ke membership lab terpilih.
       return bulkAssignStudentsToLab({
         labId: selectedLabId,
         students: dataItems,
         userId: user.uid,
       });
     }
+    // PEMBAGIAN MANUAL ASPRAK: simpan staging Asprak ke membership lab terpilih.
     return bulkAssignAspraksToLab({
       labId: selectedLabId,
       aspraks: dataItems,

@@ -1,6 +1,6 @@
 /**
  * @file seeder/seed-push-tokens.mjs
- * @description Seeder khusus koleksi token perangkat (`users/{uid}/push_tokens` dan `device_push_tokens`)
+ * @description Seeder khusus subkoleksi privat token perangkat (`users/{uid}/push_tokens`)
  * sesuai format valid `ExponentPushToken[...]` pada `firestore.rules`.
  */
 
@@ -11,7 +11,7 @@ import { buildPushTokenRecords } from './lib/seedFixtures.mjs';
 
 export const seedPushTokens = async (flags = parseCliFlags()) =>
   applySeedRecords({
-    label: 'push_tokens & device_push_tokens',
+    label: 'users/{uid}/push_tokens',
     records: buildPushTokenRecords(),
     flags,
   });

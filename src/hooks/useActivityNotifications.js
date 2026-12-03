@@ -271,7 +271,7 @@ export default function useActivityNotifications() {
   const assistantLabsRef = useRef([]);
   const handledResponseIdsRef = useRef(new Set());
 
-  // 1. Inisialisasi Android Notification Channel, izin runtime, & sinkronisasi Expo Push Token (users + device_push_tokens)
+  // 1. Inisialisasi Android Notification Channel, izin runtime, dan sinkronisasi token privat pengguna
   useEffect(() => {
     if (!isAuthenticated || !userUid || Platform.OS === 'web') return;
     const roles = rolesKey ? rolesKey.split(',').filter(Boolean) : [];
@@ -408,7 +408,8 @@ export default function useActivityNotifications() {
       },
       (error) => {
         console.warn('[useActivityNotifications] Gagal memantau sesi praktikan:', error?.message || error);
-      }
+      },
+      { role: 'praktikan', userId: userUid }
     );
 
     const unsubscribeLeaves = subscribeStudentLeaveRequests(
@@ -473,7 +474,8 @@ export default function useActivityNotifications() {
       },
       (error) => {
         console.warn('[useActivityNotifications] Gagal memantau lab Asprak:', error?.message || error);
-      }
+      },
+      { role: 'asisten', userId: userUid }
     );
 
     const unsubscribeSessions = subscribeToSessions(
@@ -482,7 +484,8 @@ export default function useActivityNotifications() {
       },
       (error) => {
         console.warn('[useActivityNotifications] Gagal memantau sesi Asprak:', error?.message || error);
-      }
+      },
+      { role: 'asisten', userId: userUid }
     );
 
     const unsubscribeAllLeaves = subscribeAllLeaveRequests(
@@ -530,7 +533,8 @@ export default function useActivityNotifications() {
       },
       (error) => {
         console.warn('[useActivityNotifications] Gagal memantau pengajuan izin Asprak:', error?.message || error);
-      }
+      },
+      { role: 'asisten', userId: userUid }
     );
 
     return () => {

@@ -93,6 +93,7 @@ export const RekapPresensiView: React.FC = () => {
       setLoadingSessions(false);
       setErrorMessage('Daftar sesi praktikum tidak dapat dimuat.');
     },
+    { role: role || '', userId: currentUid },
   ), [role, currentUid, currentUserClass]);
 
   useEffect(() => {

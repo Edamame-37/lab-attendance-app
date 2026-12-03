@@ -78,7 +78,7 @@ export default function LabMapScreen() {
         console.error('Error subscribeToLabs in LabMapScreen:', err);
         setIsLoadingData(false);
       },
-      { activeOnly: true }
+      { activeOnly: true, role, userId: currentUid }
     );
 
     const unsubscribeSessions = subscribeToSessions(
@@ -94,7 +94,8 @@ export default function LabMapScreen() {
       },
       (err) => {
         console.error('Error subscribeToSessions in LabMapScreen:', err);
-      }
+      },
+      { role, userId: currentUid }
     );
 
     return () => {

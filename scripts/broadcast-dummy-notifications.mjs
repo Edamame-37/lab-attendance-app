@@ -24,7 +24,7 @@ const isValidExpoPushToken = (token) =>
   typeof token === 'string' && /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/.test(token.trim());
 
 /**
- * Mengambil seluruh Expo Push Token terdaftar dari `device_push_tokens` dan `users/{uid}/push_tokens`.
+ * Mengambil Expo Push Token dari subkoleksi privat `users/{uid}/push_tokens`.
  */
 const fetchPraktikanPushTokens = async (token, praktikanList) => {
   const tokenMap = new Map();
@@ -37,16 +37,6 @@ const fetchPraktikanPushTokens = async (token, praktikanList) => {
     }
   };
 
-  // 1. Baca dari koleksi utama device_push_tokens
-  const registryRes = await firestoreFetch(token, '/device_push_tokens?pageSize=200', {
-    ignoreNotFound: true,
-  });
-  const registryDocs = Array.isArray(registryRes?.documents) ? registryRes.documents : [];
-  for (const docSnap of registryDocs) {
-    addToken(docSnap.fields?.uid?.stringValue, docSnap.fields?.token?.stringValue);
-  }
-
-  // 2. Gabungkan dari subkoleksi users/{uid}/push_tokens sebagai fallback
   for (const student of praktikanList) {
     const res = await firestoreFetch(token, `/users/${encodeURIComponent(student.uid)}/push_tokens?pageSize=50`, {
       ignoreNotFound: true,

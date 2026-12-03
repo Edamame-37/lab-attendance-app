@@ -3,19 +3,20 @@
   "version": "1.1.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@expo/metro-runtime": "~58.0.17",
+    "@expo/metro-runtime": "~58.0.18",
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/netinfo": "12.0.1",
-    "expo": "~58.1.0",
+    "dotenv": "^18.0.10",
+    "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.22",
     "expo-device": "~58.0.5",
     "expo-font": "~58.0.12",
     "expo-linking": "~58.0.17",
-    "expo-location": "~58.0.23",
-    "expo-notifications": "~58.1.10",
-    "expo-router": "~58.0.33",
+    "expo-location": "~58.0.24",
+    "expo-notifications": "~58.1.11",
+    "expo-router": "~58.0.34",
     "expo-status-bar": "~58.0.5",
     "expo-updates": "~58.0.23",
     "firebase": "^13.4.0",
@@ -28,6 +29,7 @@
     "react-native-web": "^0.21.2"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@react-native/jest-preset": "^0.88.1",
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "30.0.0",
@@ -53,9 +55,12 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "test": "jest --runInBand",
+    "test:rules": "npx firebase-tools@14.22.0 emulators:exec --only firestore \"jest --config jest.rules.config.js --runInBand\"",
     "validate": "npm run lint && npx tsc --noEmit && npm test",
     "audit:session-labs": "node scripts/audit-session-labs.mjs",
     "migrate:user-roles": "node scripts/migrate-user-roles.mjs",
+    "migrate:leave-lab-ids": "node scripts/backfill-leave-lab-ids.mjs",
+    "migrate:leave-lab-ids:apply": "node scripts/backfill-leave-lab-ids.mjs --apply",
     "seed:all": "node seeder/seed-all.mjs",
     "seed:users": "node seeder/seed-users.mjs",
     "seed:labs": "node seeder/seed-labs.mjs",
@@ -66,7 +71,15 @@
     "seed:payments": "node seeder/seed-payment-transactions.mjs",
     "seed:push-tokens": "node seeder/seed-push-tokens.mjs",
     "seed:fsm-schedule": "node seeder/seed-fsm-schedule.mjs",
-    "seed:assign-practicums": "node seeder/assign-random-practicums.mjs"
+    "seed:assign-practicums": "node seeder/assign-random-practicums.mjs",
+    "seed:assign-practicums:dry-run": "node seeder/assign-random-practicums.mjs --dry-run",
+    "seed:assign-practicums:prune": "node seeder/assign-random-practicums.mjs --prune-unassigned",
+    "seed:assign-practicums:dry-run:prune": "node seeder/assign-random-practicums.mjs --dry-run --prune-unassigned"
+  },
+  "overrides": {
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "1.14.7"
+    }
   },
   "private": true
 }

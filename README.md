@@ -248,20 +248,21 @@ EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
 EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
 EXPO_PUBLIC_FIREBASE_APP_ID=
 EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID=
-EXPO_PUBLIC_PAYMENT_API_URL=http://localhost:4000
+EXPO_PUBLIC_BACKEND_API_URL=http://localhost:4000
 ```
 
 Siapkan `backend/.env` berdasarkan `backend/.env.example` untuk layanan pembayaran:
 
 ```dotenv
 PORT=4000
+CORS_ALLOWED_ORIGINS=http://localhost:8081,http://localhost:19006
 XENDIT_SECRET_KEY=
 XENDIT_WEBHOOK_TOKEN=
 FIREBASE_PROJECT_ID=
 GOOGLE_APPLICATION_CREDENTIALS=./service-account.json
 ```
 
-Konfigurasi Firebase client dan `EXPO_PUBLIC_PAYMENT_API_URL` bukan kredensial rahasia. `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, dan service account Firebase wajib berada di environment backend dan tidak boleh dimasukkan ke kode aplikasi atau Git.
+Konfigurasi Firebase client dan `EXPO_PUBLIC_BACKEND_API_URL` bukan kredensial rahasia. `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, dan service account Firebase wajib berada di environment backend dan tidak boleh dimasukkan ke kode aplikasi atau Git. `CORS_ALLOWED_ORIGINS` hanya berisi origin web tepercaya; aplikasi native tidak mengirim header `Origin`.
 
 ## Menjalankan Proyek
 
@@ -279,7 +280,16 @@ npm --prefix backend install
 npm --prefix backend run dev
 ```
 
-Backend default berjalan pada port `4000`. Untuk pengujian melalui perangkat fisik, gunakan URL backend yang dapat dijangkau perangkat pada `EXPO_PUBLIC_PAYMENT_API_URL`; `localhost` pada perangkat tidak mengarah ke komputer pengembangan.
+Backend default berjalan pada port `4000`. Untuk pengujian melalui perangkat fisik, gunakan URL backend yang dapat dijangkau perangkat pada `EXPO_PUBLIC_BACKEND_API_URL`; `localhost` pada perangkat tidak mengarah ke komputer pengembangan.
+
+Remote push selalu dikirim melalui endpoint backend terautentikasi. Expo Push Token hanya tersimpan pada `users/{uid}/push_tokens`; aplikasi tidak dapat membaca token pengguna lain. Otorisasi sesi, izin, dan presensi mengikuti assignment pada `labs.asprakIds`, `labs.studentIds`, `sessions.asistenId`, dan `sessions.daftarPesertaIds`.
+
+Sebelum men-deploy Rules terbaru ke database lama, lengkapi `labId` pada pengajuan izin:
+
+```bash
+npm run migrate:leave-lab-ids
+npm run migrate:leave-lab-ids:apply
+```
 
 Perintah pengembangan lain:
 
@@ -298,6 +308,7 @@ Jalankan quality gate sebelum membuat commit atau build:
 
 ```bash
 npm run validate
+npm run test:rules       # Memerlukan Java 17+
 npx expo-doctor
 npx expo install --check
 ```
@@ -353,9 +364,9 @@ Konfigurasi profil build tersedia pada `eas.json`.
 
 ## Batasan Implementasi
 
-- Push notification belum dikirim end-to-end ke perangkat pengguna lain. Repository baru menyediakan permission, channel Android, token retrieval, listener, dan local notification helper. Remote delivery masih memerlukan penyimpanan token serta backend tepercaya.
+- Remote push memerlukan backend aktif dan development build; remote notification Android tidak tersedia melalui Expo Go.
 - Pembayaran menggunakan Xendit Test Mode dan memerlukan backend aktif, kredensial sandbox, serta endpoint webhook HTTPS yang dapat dijangkau Xendit.
-- Status pembayaran hanya boleh diperbarui backend setelah verifikasi webhook. Pengujian end-to-end tidak tersedia sebelum Firebase Admin, Xendit, dan URL backend dikonfigurasi.
+- Status pembayaran hanya boleh diperbarui backend setelah callback token, invoice ID, external ID, dan nominal lolos validasi. Pengujian end-to-end tetap memerlukan Firebase Admin, Xendit, dan URL backend publik.
 - Rules dan indexes pada repository baru aktif setelah dideploy ke project Firebase target.
 - Validasi GPS mengurangi input lokasi buruk, tetapi tidak menjamin perangkat bebas dari location spoofing.
 - Model EDOM merupakan baseline penelitian dan belum divalidasi khusus untuk alasan izin praktikum.

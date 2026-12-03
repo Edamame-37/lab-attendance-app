@@ -100,7 +100,8 @@ export default function DashboardScreen(): React.JSX.Element {
       setError(subscriptionError.message || 'Sesi praktikum tidak dapat dimuat.');
       setLoading(false);
     },
-  ), []);
+    { role: role || '', userId: user?.uid || '' },
+  ), [role, user?.uid]);
 
   // Ticker 30 detik & sinkronisasi auto-close sesi yang melewati jadwal selesai
   useEffect(() => {

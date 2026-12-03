@@ -290,6 +290,7 @@ export const createLateFineIfNeeded = async ({
     const fineDocRef = doc(db, FINES_COLLECTION, deterministicFineId);
 
     // 1. Cek idempotensi: Apakah denda sudah pernah dibuat sebelumnya?
+    // FIREBASE HIT: Mengecek fine deterministik agar pembuatan bersifat idempoten.
     const existingFineSnap = await getDoc(fineDocRef);
     if (existingFineSnap.exists()) {
       return {
@@ -304,6 +305,7 @@ export const createLateFineIfNeeded = async ({
     // 2. Cek apakah ada izin disetujui (Excused Absence - SRS-FT-21)
     const leaveDocRef = doc(db, LEAVE_REQUESTS_COLLECTION, `${session.id}_${student.studentId}`);
     try {
+      // FIREBASE HIT: Izin approved membebaskan praktikan dari denda.
       const leaveSnap = await getDoc(leaveDocRef);
       if (leaveSnap.exists()) {
         const leaveData = leaveSnap.data();
@@ -345,6 +347,7 @@ export const createLateFineIfNeeded = async ({
       updatedAt: serverTimestamp(),
     };
 
+    // FIREBASE HIT: Menulis tagihan setelah seluruh guard lolos.
     await setDoc(fineDocRef, finePayload);
 
     // Picu remote push tagihan denda baru ke perangkat praktikan pemilik tagihan

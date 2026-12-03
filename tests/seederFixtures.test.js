@@ -37,6 +37,10 @@ const loadSeederSnapshot = () => {
 
   const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
     encoding: 'utf8',
+    env: {
+      ...process.env,
+      SEED_DEFAULT_PASSWORD: 'test-only-seed-password',
+    },
   });
   return JSON.parse(output);
 };
@@ -165,7 +169,7 @@ describe('Firestore Seeder Fixtures & Schema Compliance', () => {
     });
 
     expect(snapshot.pushTokens.some((r) => r.path.startsWith('users/'))).toBe(true);
-    expect(snapshot.pushTokens.some((r) => r.path.startsWith('device_push_tokens/'))).toBe(true);
+    expect(snapshot.pushTokens.every((record) => record.path.startsWith('users/'))).toBe(true);
     snapshot.pushTokens.forEach(({ data }) => {
       expect(data.token).toMatch(/^ExponentPushToken\[.+\]$/);
       expect(['android', 'ios']).toContain(data.platform);

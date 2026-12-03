@@ -5,6 +5,9 @@
  *
  * @author Aufaarel Nabiil Aryadh Mecca (feature/aslab-dashboard-fines)
  * @srs SRS-FT-19
+ *
+ * Service ini bersifat murni: seluruh fungsi hanya mengolah array/object yang diberikan caller
+ * dan tidak melakukan hit Firebase secara langsung.
  */
 
 import {
