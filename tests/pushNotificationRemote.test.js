@@ -19,6 +19,9 @@ jest.mock('expo-notifications', () => ({
 
 jest.mock('expo-device', () => ({ isDevice: true, modelName: 'Pixel' }));
 jest.mock('expo-constants', () => ({ expoConfig: { extra: { eas: { projectId: 'test-id' } } } }));
+jest.mock('../src/services/backendApi', () => ({
+  backendRequest: jest.fn(),
+}));
 
 const {
   isValidExpoPushToken,
@@ -26,8 +29,15 @@ const {
   buildExpoPushMessages,
   sendExpoPushMessages,
 } = require('../backend/src/pushClient');
-const { buildPushTokenDocId } = require('../src/services/notificationService');
-const { buildDirectPushNotificationPayload } = require('../src/services/remotePushDispatch');
+const {
+  buildPushTokenDocId,
+  buildUserPushTokenDocumentPath,
+} = require('../src/services/notificationService');
+const { backendRequest } = require('../src/services/backendApi');
+const {
+  buildDirectPushNotificationPayload,
+  dispatchRemotePushNotification,
+} = require('../src/services/remotePushDispatch');
 
 describe('Remote Push Notification (Expo Push API & Token Helpers)', () => {
   test('memvalidasi format ExponentPushToken dan ExpoPushToken secara ketat', () => {
@@ -42,6 +52,12 @@ describe('Remote Push Notification (Expo Push API & Token Helpers)', () => {
     const id = buildPushTokenDocId('ExponentPushToken[abc/123:xyz]');
     expect(id).toBe('ExponentPushToken_abc_123_xyz_');
     expect(id.includes('/')).toBe(false);
+    expect(buildUserPushTokenDocumentPath('user-1', 'ExpoPushToken[token-1]')).toEqual([
+      'users',
+      'user-1',
+      'push_tokens',
+      'ExpoPushToken_token-1_',
+    ]);
   });
 
   test('memecah daftar pesan ke dalam batch maksimal 100 item', () => {
@@ -153,6 +169,20 @@ describe('Remote Push Notification (Expo Push API & Token Helpers)', () => {
     expect(fineCreated.data).toMatchObject({
       type: 'fine_created',
       route: '/tagihan-denda',
+    });
+  });
+
+  test('client mengirim event melalui backend terautentikasi tanpa mengakses registry token', async () => {
+    backendRequest.mockResolvedValueOnce({ ok: true, sentCount: 2 });
+    const payload = { type: 'session_opened', sessionId: 'sesi-1' };
+
+    await expect(dispatchRemotePushNotification(payload)).resolves.toEqual({
+      ok: true,
+      sentCount: 2,
+    });
+    expect(backendRequest).toHaveBeenCalledWith('/api/notifications/dispatch', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   });
 });
