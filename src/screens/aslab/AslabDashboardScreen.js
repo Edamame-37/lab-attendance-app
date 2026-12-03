@@ -27,8 +27,6 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { collection, onSnapshot, query } from 'firebase/firestore';
-import { db } from '../../config/firebase';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import {
@@ -38,7 +36,10 @@ import {
 } from '../../components/aslab/LabActivitySummaryCard';
 import { useApp } from '../../context/AppContext';
 import { buildAslabDashboardMetrics } from '../../services/aslabDashboardService';
-import { subscribeAllFines } from '../../services/fineService';
+import {
+  subscribeDashboardAttendances,
+  subscribeDashboardFines,
+} from '../../services/aslabDashboardRepository';
 import { isSessionAssigned, subscribeToSessions } from '../../services/firestoreService';
 import { subscribeToLabs } from '../../services/labService';
 
@@ -92,7 +93,8 @@ export default function AslabDashboardScreen() {
       { role: 'aslab' }
     );
 
-    const unsubFines = subscribeAllFines(
+    const unsubFines = subscribeDashboardFines(
+      period,
       (data) => {
         setFines(data || []);
         setLoadingFines(false);
@@ -103,13 +105,9 @@ export default function AslabDashboardScreen() {
       }
     );
 
-    const qAttendances = query(collection(db, 'attendances'));
-    const unsubAttendances = onSnapshot(
-      qAttendances,
-      (snapshot) => {
-        const list = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
-        setAttendances(list);
-      },
+    const unsubAttendances = subscribeDashboardAttendances(
+      period,
+      (list) => setAttendances(list),
       (err) => {
         console.warn('Gagal memuat attendances dashboard:', err);
       }
@@ -121,7 +119,7 @@ export default function AslabDashboardScreen() {
       unsubFines();
       unsubAttendances();
     };
-  }, []);
+  }, [period]);
 
   // 2. Kalkulasi Metrik Agregasi Berdasarkan Periode
   const metrics = useMemo(() => {
