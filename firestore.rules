@@ -174,6 +174,8 @@ service cloud.firestore {
         data.aslabId == request.auth.uid;
     }
 
+    // ENFORCEMENT PEMBAGIAN ASPRAK: hanya Asisten pada `labs.asprakIds` yang dapat mengelola lab.
+    // Array kosong dipertahankan sebagai fallback kompatibilitas untuk lab yang belum dibagi.
     function canManageSessionLab(labId) {
       return isAsisten() &&
         labId is string &&
@@ -300,6 +302,8 @@ service cloud.firestore {
       );
     }
 
+    // ENFORCEMENT PEMBAGIAN PRAKTIKAN: daftarPesertaIds adalah sumber utama akses sesi.
+    // Fallback kelas hanya berlaku saat daftar peserta eksplisit masih kosong.
     // Memeriksa apakah praktikan yang sedang login terdaftar sebagai peserta sesi.
     // Mendukung penugasan multi-kelas lintas praktikum via `daftarPesertaIds`,
     // dengan fallback kecocokan `session.kelas == getUserData().kelas` jika daftar peserta kosong.
