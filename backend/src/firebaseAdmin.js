@@ -1,7 +1,14 @@
-const admin = require('firebase-admin');
+const {
+  applicationDefault,
+  cert,
+  getApps,
+  initializeApp,
+} = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { FieldValue, getFirestore } = require('firebase-admin/firestore');
 
 // Inisialisasi Firebase Admin SDK.
-if (!admin.apps.length) {
+if (getApps().length === 0) {
   let credential;
 
   if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
@@ -9,21 +16,20 @@ if (!admin.apps.length) {
       process.env.FIREBASE_SERVICE_ACCOUNT_JSON
     );
 
-    credential = admin.credential.cert(serviceAccount);
+    credential = cert(serviceAccount);
   } else {
-    credential = admin.credential.applicationDefault();
+    credential = applicationDefault();
   }
 
-  admin.initializeApp({
+  initializeApp({
     credential,
     projectId: process.env.FIREBASE_PROJECT_ID,
   });
 }
 
 // Akses Firebase Authentication dan Cloud Firestore.
-const adminAuth = admin.auth();
-const adminDb = admin.firestore();
-const FieldValue = admin.firestore.FieldValue;
+const adminAuth = getAuth();
+const adminDb = getFirestore();
 
 module.exports = {
   adminAuth,
