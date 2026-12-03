@@ -24,7 +24,7 @@ import { resolveEffectiveSessionStatus } from '../services/fineService';
  * @param {string} [sessionId] - ID sesi praktikum yang sedang dipantau/dipilih
  * @param {string} [studentId] - ID/UID pengguna praktikan aktif
  */
-export const useAttendance = (sessionId = '', studentId = '') => {
+export const useAttendance = (sessionId = '', studentId = '', access = {}) => {
   const [sessions, setSessions] = useState([]);
   const [attendances, setAttendances] = useState([]);
   const [userAttendanceRecord, setUserAttendanceRecord] = useState(null);
@@ -52,7 +52,8 @@ export const useAttendance = (sessionId = '', studentId = '') => {
       (err) => {
         setError(err.message || 'Gagal memuat sesi real-time dari Firestore');
         setLoading(false);
-      }
+      },
+      access
     );
 
     return () => {
@@ -60,7 +61,7 @@ export const useAttendance = (sessionId = '', studentId = '') => {
         unsubscribeSessions();
       }
     };
-  }, [refreshKey]);
+  }, [refreshKey, access]);
 
   // 2. Subscribe ke daftar presensi sesi tertentu (untuk Asisten & Rekapitulasi)
   useEffect(() => {

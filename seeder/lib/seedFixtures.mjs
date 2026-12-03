@@ -715,6 +715,7 @@ export const buildLeaveRequestRecords = () => {
         studentNim: '24060124120101',
         sessionId: SEED_IDS.sessions.rplW1P2,
         sessionName: 'Seed Praktikum Mobile — Pertemuan 2',
+        labId: SEED_IDS.labs.rpl,
         reason: 'Izin tidak hadir karena harus mengikuti pemeriksaan kesehatan di klinik kampus.',
         aiCategory: 'netral',
         aiStatus: 'predicted',
@@ -735,6 +736,7 @@ export const buildLeaveRequestRecords = () => {
         studentNim: '24060124120102',
         sessionId: SEED_IDS.sessions.rplW2P3,
         sessionName: 'Seed Praktikum Mobile — Pertemuan 3',
+        labId: SEED_IDS.labs.rpl,
         reason: 'Izin mewakili fakultas pada lomba pemrograman tingkat nasional.',
         aiCategory: 'positif',
         aiStatus: 'predicted',
@@ -755,6 +757,7 @@ export const buildLeaveRequestRecords = () => {
         studentNim: '24060124120202',
         sessionId: SEED_IDS.sessions.jarkomW1P1,
         sessionName: 'Seed Praktikum Jarkom — Pertemuan 1',
+        labId: SEED_IDS.labs.jarkom,
         reason: 'Bangun kesiangan dan lupa membawa perlengkapan praktikum.',
         aiCategory: 'negatif',
         aiStatus: 'predicted',
@@ -960,7 +963,7 @@ export const buildPaymentTransactionRecords = () => {
 };
 
 /**
- * 8. Fixture koleksi `users/{uid}/push_tokens` dan `device_push_tokens`.
+ * 8. Fixture koleksi privat `users/{uid}/push_tokens`.
  */
 export const buildPushTokenRecords = () => {
   const updatedAt = tsWib('2026-12-01T08:50:00+07:00');
@@ -970,8 +973,6 @@ export const buildPushTokenRecords = () => {
       docId: 'ExponentPushToken_seed-praktikan-a1_',
       token: 'ExponentPushToken[seed-praktikan-a1]',
       platform: 'android',
-      kelas: 'A',
-      roles: ['praktikan'],
       deviceName: 'Seed Android Praktikan A1',
     },
     {
@@ -979,8 +980,6 @@ export const buildPushTokenRecords = () => {
       docId: 'ExponentPushToken_seed-asprak-1_',
       token: 'ExponentPushToken[seed-asprak-1]',
       platform: 'android',
-      kelas: '',
-      roles: ['asisten'],
       deviceName: 'Seed Android Asprak RPL',
     },
   ];
@@ -994,19 +993,6 @@ export const buildPushTokenRecords = () => {
         uid: device.uid,
         token: device.token,
         platform: device.platform,
-        deviceName: device.deviceName,
-        updatedAt,
-      },
-    });
-    records.push({
-      id: device.docId,
-      path: `device_push_tokens/${device.docId}`,
-      data: {
-        uid: device.uid,
-        token: device.token,
-        platform: device.platform,
-        kelas: device.kelas,
-        roles: device.roles,
         deviceName: device.deviceName,
         updatedAt,
       },

@@ -39,7 +39,7 @@ const getStatusLabel = (status) => {
 };
 
 export const LeaveReviewScreen = () => {
-  const { user, userProfile } = useAuth();
+  const { role, user, userProfile } = useAuth();
   const { tema } = useApp();
   const router = useRouter();
 
@@ -63,11 +63,12 @@ export const LeaveReviewScreen = () => {
           setErrorMessage(error?.message || 'Tidak dapat memuat daftar pengajuan izin.');
         }
         setLoading(false);
-      }
+      },
+      { role: role || 'asisten', userId: user?.uid || '' }
     );
 
     return () => unsubscribe();
-  }, []);
+  }, [role, user?.uid]);
 
   const handleReview = (requestId, decision) => {
     const isApprove = decision === 'approved';

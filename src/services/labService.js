@@ -281,8 +281,32 @@ export const getLabById = async (labId) => {
 };
 
 /** FIREBASE HIT: Subscription realtime koleksi laboratorium. */
-export const subscribeToLabs = (onUpdate, onError, { activeOnly = false } = {}) => onSnapshot(
-  collection(db, LABS_COLLECTION),
+export const subscribeToLabs = (
+  onUpdate,
+  onError,
+  { activeOnly = false, role = '', userId = '' } = {}
+) => {
+  let labsQuery;
+
+  if (role === 'aslab') {
+    labsQuery = collection(db, LABS_COLLECTION);
+  } else if (role === 'asisten' && userId) {
+    labsQuery = query(
+      collection(db, LABS_COLLECTION),
+      where('asprakIds', 'array-contains', userId)
+    );
+  } else if (role === 'praktikan' && userId) {
+    labsQuery = query(
+      collection(db, LABS_COLLECTION),
+      where('studentIds', 'array-contains', userId)
+    );
+  } else {
+    onUpdate([]);
+    return () => {};
+  }
+
+  return onSnapshot(
+  labsQuery,
   (snapshot) => {
     const labs = snapshot.docs
       .map(mapLabDocument)
@@ -291,7 +315,8 @@ export const subscribeToLabs = (onUpdate, onError, { activeOnly = false } = {}) 
     onUpdate(labs);
   },
   onError,
-);
+  );
+};
 
 /** FIREBASE HIT: Membuat dokumen laboratorium baru. */
 export const createLab = async (labInput, userId) => {

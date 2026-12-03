@@ -79,8 +79,8 @@ export default function BulkInsertScreen() {
       setError(subscriptionError.message || 'Daftar laboratorium tidak dapat dimuat.');
       setIsLoadingLabs(false);
     },
-    { activeOnly: true },
-  ), []);
+    { activeOnly: true, role: 'aslab', userId: user?.uid || '' },
+  ), [user?.uid]);
 
   const activeState = typeStates[activeType];
   const fields = BULK_FIELD_CONFIG[activeType];

@@ -76,7 +76,11 @@ export default function SesiScreen(): React.JSX.Element {
   const [openCatatan, setOpenCatatan] = useState<string>('');
 
   // Hook real-time attendance Firestore
-  const attendanceHook: any = useAttendance(selectedSessionId);
+  const sessionAccess = useMemo(() => ({
+    role: role || 'asisten',
+    userId: userProfile?.uid || '',
+  }), [role, userProfile?.uid]);
+  const attendanceHook: any = useAttendance(selectedSessionId, '', sessionAccess);
   const sessions: any[] = useMemo(
     () => (Array.isArray(attendanceHook.sessions) ? attendanceHook.sessions : []),
     [attendanceHook.sessions]
@@ -98,10 +102,14 @@ export default function SesiScreen(): React.JSX.Element {
     const unsubscribe = subscribeToLabs(
       (labs: any[]) => setActiveLabs(labs),
       (labError: Error) => console.warn('Gagal memuat laboratorium:', labError),
-      { activeOnly: true }
+      {
+        activeOnly: true,
+        role: role || 'asisten',
+        userId: userProfile?.uid || '',
+      }
     );
     return unsubscribe;
-  }, []);
+  }, [role, userProfile?.uid]);
 
   // Ticker 30 detik & sinkronisasi auto-close sesi kedaluwarsa + pencatatan TIDAK_HADIR oleh Asisten
   useEffect(() => {

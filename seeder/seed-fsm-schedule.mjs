@@ -6,8 +6,7 @@
  * Fitur:
  * - Dengan flag `--reset-non-users`: menghapus seluruh dokumen pada koleksi non-akun
  *   (`labs`, `sessions`, `attendances`, `leave_requests`, `fines`, `payment_transactions`),
- *   sambil MEMPERTAHANKAN seluruh dokumen `users` (akun), `users/{uid}/push_tokens`,
- *   dan `device_push_tokens`.
+ *   sambil MEMPERTAHANKAN seluruh dokumen `users` (akun) dan `users/{uid}/push_tokens`.
  * - Memasukkan 4 dokumen `labs` (`lab-b`, `lab-c`, `lab-d`, `lab-ap`) dan 36 dokumen `sessions`
  *   kelas tunggal (`A`–`F`, hasil penghapusan seluruh kelas akhiran `2` dan normalisasi `*1 -> huruf tunggal`)
  *   dari 7 mata kuliah praktikum tanpa keterkaitan ke praktikan maupun asprak
@@ -351,7 +350,7 @@ const listAllDocumentPaths = async (collectionName, { baseUrl, headers }) => {
 };
 
 /**
- * Menghapus seluruh dokumen pada koleksi non-akun (tanpa menyentuh `users` maupun `device_push_tokens`).
+ * Menghapus seluruh dokumen pada koleksi non-akun tanpa menyentuh `users` dan subkoleksi push token.
  */
 export const purgeNonAccountCollections = async ({ dryRun = false } = {}) => {
   const projectId = loadProjectId();

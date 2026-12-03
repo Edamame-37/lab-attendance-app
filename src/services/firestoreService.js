@@ -1338,8 +1338,94 @@ export const getStudentAttendanceHistory = async (studentId) => {
 /**
  * Mendengarkan pembaruan seluruh sesi praktikum secara real-time
  */
-export const subscribeToSessions = (onUpdate, onError) => {
-  const q = query(collection(db, COLLECTIONS.SESSIONS));
+export const subscribeToSessions = (
+  onUpdate,
+  onError,
+  { role = '', userId = '' } = {}
+) => {
+  let q;
+
+  if (role === 'aslab') {
+    q = query(collection(db, COLLECTIONS.SESSIONS));
+  } else if (role === 'asisten' && userId) {
+    const sourceSessions = new Map();
+    let assignedSessionUnsubscribers = [];
+    const emitMergedSessions = () => {
+      const merged = new Map();
+      sourceSessions.forEach((sessions) => {
+        sessions.forEach((session) => merged.set(session.id, session));
+      });
+      onUpdate([...merged.values()]);
+    };
+    const mapSessionSnapshot = (snapshot) => snapshot.docs.map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    }));
+
+    const ownedSessionsQuery = query(
+      collection(db, COLLECTIONS.SESSIONS),
+      where('asistenId', '==', userId)
+    );
+    const unsubscribeOwnedSessions = onSnapshot(
+      ownedSessionsQuery,
+      (snapshot) => {
+        sourceSessions.set('owned', mapSessionSnapshot(snapshot));
+        emitMergedSessions();
+      },
+      onError
+    );
+
+    const assignedLabsQuery = query(
+      collection(db, COLLECTIONS.LABS),
+      where('asprakIds', 'array-contains', userId)
+    );
+    const unsubscribeAssignedLabs = onSnapshot(
+      assignedLabsQuery,
+      (snapshot) => {
+        assignedSessionUnsubscribers.forEach((unsubscribe) => unsubscribe());
+        assignedSessionUnsubscribers = [];
+        [...sourceSessions.keys()]
+          .filter((key) => key.startsWith('labs:'))
+          .forEach((key) => sourceSessions.delete(key));
+
+        const labIds = snapshot.docs.map((labDoc) => labDoc.id);
+        for (let index = 0; index < labIds.length; index += 30) {
+          const chunk = labIds.slice(index, index + 30);
+          const sourceKey = `labs:${index / 30}`;
+          const assignedSessionsQuery = query(
+            collection(db, COLLECTIONS.SESSIONS),
+            where('labId', 'in', chunk)
+          );
+          assignedSessionUnsubscribers.push(onSnapshot(
+            assignedSessionsQuery,
+            (sessionSnapshot) => {
+              sourceSessions.set(sourceKey, mapSessionSnapshot(sessionSnapshot));
+              emitMergedSessions();
+            },
+            onError
+          ));
+        }
+
+        emitMergedSessions();
+      },
+      onError
+    );
+
+    return () => {
+      unsubscribeOwnedSessions();
+      unsubscribeAssignedLabs();
+      assignedSessionUnsubscribers.forEach((unsubscribe) => unsubscribe());
+    };
+  } else if (role === 'praktikan' && userId) {
+    q = query(
+      collection(db, COLLECTIONS.SESSIONS),
+      where('daftarPesertaIds', 'array-contains', userId)
+    );
+  } else {
+    onUpdate([]);
+    return () => {};
+  }
+
   return onSnapshot(
     q,
     (snapshot) => {

@@ -134,13 +134,14 @@ export default function AttendanceCheckScreen() {
       (loadError) => {
         setError(loadError.message || 'Daftar sesi tidak dapat dimuat.');
         setIsLoadingData(false);
-      }
+      },
+      { role: 'praktikan', userId: currentUid }
     );
 
     return () => {
       unsubscribe();
     };
-  }, [requestedSessionId]);
+  }, [requestedSessionId, currentUid]);
 
   // Ticker ringan (30 detik) & sinkronisasi auto-close sesi yang melewati jadwal selesai
   useEffect(() => {

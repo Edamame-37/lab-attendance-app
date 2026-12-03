@@ -59,6 +59,7 @@ export const submitLeaveRequest = async (payload) => {
     studentNim,
     sessionId,
     sessionName,
+    labId,
     reason,
   } = payload;
 
@@ -69,6 +70,7 @@ export const submitLeaveRequest = async (payload) => {
     !studentNim ||
     !sessionId ||
     !sessionName ||
+    !labId ||
     typeof reason !== 'string'
   ) {
     throw new Error('Data pengajuan izin belum lengkap.');
@@ -99,6 +101,7 @@ export const submitLeaveRequest = async (payload) => {
     studentNim,
     sessionId,
     sessionName,
+    labId,
     reason: cleanReason,
     aiCategory: payload.aiCategory || null,
     aiStatus: payload.aiStatus || 'unknown',
@@ -218,34 +221,86 @@ export const subscribeStudentLeaveRequests = (
 /** FIREBASE HIT: Subscription seluruh izin untuk antrian review asisten. */
 export const subscribeAllLeaveRequests = (
   onUpdate,
-  onError
+  onError,
+  { role = '', userId = '' } = {}
 ) => {
-  // Firestore mengurutkan berdasarkan waktu pembuatan dari server.
-  const q = query(
-    collection(db, COLLECTION_NAME),
-    orderBy('createdAt', 'desc')
-  );
+  const handleError = (error) => {
+    console.error('[permissionService] Gagal memantau pengajuan:', error);
+    if (onError) onError(error);
+  };
 
-  // Listener dikembalikan agar screen dapat unsubscribe saat unmount.
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const items = snapshot.docs.map((docSnap) => ({
+  if (role === 'aslab') {
+    const allRequestsQuery = query(
+      collection(db, COLLECTION_NAME),
+      orderBy('createdAt', 'desc')
+    );
+    return onSnapshot(
+      allRequestsQuery,
+      (snapshot) => onUpdate(snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data(),
-      }));
+      }))),
+      handleError
+    );
+  }
 
-      onUpdate(items);
-    },
-    (error) => {
-      console.error(
-        '[permissionService] Gagal memantau seluruh pengajuan:',
-        error
-      );
+  if (role !== 'asisten' || !userId) {
+    onUpdate([]);
+    return () => {};
+  }
 
-      if (onError) onError(error);
-    }
+  let leaveUnsubscribers = [];
+  const labQuery = query(
+    collection(db, 'labs'),
+    where('asprakIds', 'array-contains', userId)
   );
+
+  const unsubscribeLabs = onSnapshot(
+    labQuery,
+    (labSnapshot) => {
+      leaveUnsubscribers.forEach((unsubscribe) => unsubscribe());
+      leaveUnsubscribers = [];
+
+      const labIds = labSnapshot.docs.map((labDoc) => labDoc.id);
+      if (labIds.length === 0) {
+        onUpdate([]);
+        return;
+      }
+
+      const chunks = [];
+      for (let index = 0; index < labIds.length; index += 30) {
+        chunks.push(labIds.slice(index, index + 30));
+      }
+
+      const resultsByChunk = new Map();
+      chunks.forEach((labIdChunk, chunkIndex) => {
+        const requestsQuery = query(
+          collection(db, COLLECTION_NAME),
+          where('labId', 'in', labIdChunk)
+        );
+        const unsubscribe = onSnapshot(
+          requestsQuery,
+          (snapshot) => {
+            resultsByChunk.set(chunkIndex, snapshot.docs.map((docSnap) => ({
+              id: docSnap.id,
+              ...docSnap.data(),
+            })));
+            onUpdate(sortLeaveRequestsByCreatedAt(
+              [...resultsByChunk.values()].flat()
+            ));
+          },
+          handleError
+        );
+        leaveUnsubscribers.push(unsubscribe);
+      });
+    },
+    handleError
+  );
+
+  return () => {
+    unsubscribeLabs();
+    leaveUnsubscribers.forEach((unsubscribe) => unsubscribe());
+  };
 };
 
 /** FIREBASE HIT: Memproses keputusan izin menggunakan transaction. */

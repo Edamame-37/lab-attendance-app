@@ -44,7 +44,8 @@ export default function LabTransferScreen() {
       setError(subscriptionError.message || 'Daftar laboratorium tidak dapat dimuat.');
       setIsLoading(false);
     },
-  ), []);
+    { role: 'aslab', userId: user?.uid || '' },
+  ), [user?.uid]);
 
   const sourceLab = useMemo(
     () => labs.find((lab) => lab.id === fromLabId) || null,

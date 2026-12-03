@@ -32,7 +32,7 @@ const EMPTY_FORM = {
 export default function LabLocationManageScreen() {
   const router = useRouter();
   const { tema } = useApp();
-  const { user } = useAuth();
+  const { role, user } = useAuth();
   const scrollRef = useRef(null);
   const [labs, setLabs] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -52,10 +52,11 @@ export default function LabLocationManageScreen() {
       (subscriptionError) => {
         setError(subscriptionError.message || 'Data laboratorium tidak dapat dimuat.');
         setIsLoading(false);
-      }
+      },
+      { role: role || '', userId: user?.uid || '' }
     );
     return unsubscribe;
-  }, []);
+  }, [role, user?.uid]);
 
   const updateForm = (field, value) => setForm((current) => ({ ...current, [field]: value }));
 

@@ -109,7 +109,8 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           'Gagal Memuat Sesi',
           'Tidak dapat mengambil data sesi praktikum.'
         );
-      }
+      },
+      { role: 'praktikan', userId: user?.uid || '' }
     );
 
     return () => unsubscribe();
@@ -210,6 +211,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           selectedSession.topikMateri ||
           selectedSession.name ||
           'Sesi Praktikum',
+        labId: selectedSession.labId,
         reason: trimmedReason,
         aiCategory: aiResult.category || null,
         aiStatus: aiResult.status || 'unknown',
