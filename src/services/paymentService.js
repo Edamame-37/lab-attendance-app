@@ -11,9 +11,45 @@ import {
   where,
 } from 'firebase/firestore';
 
-/** BACKEND HIT: Mengirim request terautentikasi ke payment backend. */
+const PAYMENT_REQUEST_TIMEOUT_MS = 20_000;
+
+const isTimeoutError = (error) =>
+  error?.name === 'AbortError' || error?.code === 'ABORT_ERR';
+
+const isNetworkError = (error) =>
+  error instanceof TypeError ||
+  /network request failed|failed to fetch/i.test(String(error?.message || ''));
+
+/** BACKEND HIT: Mengirim request terautentikasi ke payment backend dengan batas waktu. */
 async function paymentRequest(endpoint, options = {}) {
-  return backendRequest(endpoint, options);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(
+    () => controller.abort(),
+    PAYMENT_REQUEST_TIMEOUT_MS
+  );
+
+  try {
+    return await backendRequest(endpoint, {
+      ...options,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new Error(
+        'Waktu permintaan pembayaran habis. Periksa koneksi internet lalu coba lagi.'
+      );
+    }
+
+    if (isNetworkError(error)) {
+      throw new Error(
+        'Layanan pembayaran tidak dapat dihubungi. Periksa koneksi internet Anda lalu coba lagi.'
+      );
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 /** Membuat invoice/transaksi pembayaran untuk satu dokumen denda. */
@@ -110,14 +146,40 @@ export function subscribeStudentFinesRealtime(
 
 /** BACKEND HIT: Health check untuk memastikan payment backend dapat dijangkau. */
 export async function checkPaymentBackend() {
-  // Endpoint health tidak membutuhkan payload.
-  const response = await fetch(`${getBackendApiUrl()}/health`);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(
+    () => controller.abort(),
+    PAYMENT_REQUEST_TIMEOUT_MS
+  );
 
-  // Status non-2xx dianggap backend tidak siap.
-  if (!response.ok) {
-    throw new Error('Payment backend tidak dapat dihubungi.');
+  try {
+    // Endpoint health tidak membutuhkan payload.
+    const response = await fetch(`${getBackendApiUrl()}/health`, {
+      signal: controller.signal,
+    });
+
+    // Status non-2xx dianggap backend tidak siap.
+    if (!response.ok) {
+      throw new Error('Payment backend tidak dapat dihubungi.');
+    }
+
+    // Mengembalikan metadata health backend.
+    return response.json();
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new Error(
+        'Pemeriksaan layanan pembayaran melebihi batas waktu. Periksa koneksi internet Anda.'
+      );
+    }
+
+    if (isNetworkError(error)) {
+      throw new Error(
+        'Layanan pembayaran tidak dapat dihubungi. Periksa koneksi internet Anda lalu coba lagi.'
+      );
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  // Mengembalikan metadata health backend.
-  return response.json();
 }

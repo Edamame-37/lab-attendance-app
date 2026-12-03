@@ -4,6 +4,7 @@ import type { Auth } from 'firebase/auth';
 import { auth } from '../config/firebase';
 import { subscribeStudentPaymentTransactions } from '../services/paymentService';
 import PaymentHistoryScreen from '../screens/praktikan/PaymentHistoryScreen';
+import { RoleRouteGuard } from '../components/navigation/RoleRouteGuard';
 
 type Payment = {
   id: string;
@@ -52,9 +53,11 @@ export default function RiwayatPembayaranRoute() {
   }, []);
 
   return (
-    <PaymentHistoryScreen
-      payments={payments}
-      loading={loading}
-    />
+    <RoleRouteGuard allowedRole="praktikan">
+      <PaymentHistoryScreen
+        payments={payments}
+        loading={loading}
+      />
+    </RoleRouteGuard>
   );
 }
