@@ -123,12 +123,14 @@ export default function BulkInsertScreen() {
       });
     }
     if (activeType === 'students') {
+      // PEMBAGIAN MANUAL PRAKTIKAN: simpan staging student ke membership lab terpilih.
       return bulkAssignStudentsToLab({
         labId: selectedLabId,
         students: dataItems,
         userId: user.uid,
       });
     }
+    // PEMBAGIAN MANUAL ASPRAK: simpan staging Asprak ke membership lab terpilih.
     return bulkAssignAspraksToLab({
       labId: selectedLabId,
       aspraks: dataItems,
