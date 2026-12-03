@@ -24,6 +24,7 @@ import {
 import {
   addNotificationReceivedListener,
   addNotificationResponseListener,
+  addPushTokenChangeListener,
   getLastNotificationResponse,
   markNotificationEventDisplayed,
   notifyLeaveDecision,
@@ -276,6 +277,8 @@ export default function useActivityNotifications() {
     if (!isAuthenticated || !userUid || Platform.OS === 'web') return;
     const roles = rolesKey ? rolesKey.split(',').filter(Boolean) : [];
     void syncUserPushToken(userUid, { kelas: studentClass, roles });
+    const tokenSubscription = addPushTokenChangeListener(userUid);
+    return () => tokenSubscription?.remove?.();
   }, [isAuthenticated, userUid, studentClass, rolesKey]);
 
   // 2. Listener notifikasi masuk di foreground (untuk deduplikasi agar tidak tampil ganda dengan onSnapshot)

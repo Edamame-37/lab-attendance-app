@@ -599,6 +599,35 @@ export const buildUserPushTokenDocumentPath = (uid, token) => [
   buildPushTokenDocId(token),
 ];
 
+const saveUserPushToken = async (uid, token) => {
+  if (!uid || !token || Platform.OS === 'web') return;
+  const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+  const deviceName = String(Device.modelName || Device.deviceName || 'Mobile Device').slice(0, 80);
+  const previousToken = await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
+  await setDoc(doc(db, ...buildUserPushTokenDocumentPath(uid, token)), {
+    uid,
+    token,
+    platform,
+    deviceName,
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
+  if (previousToken && previousToken !== token) {
+    await deleteDoc(doc(db, ...buildUserPushTokenDocumentPath(uid, previousToken))).catch(() => {});
+  }
+  await AsyncStorage.setItem(PUSH_TOKEN_STORAGE_KEY, token);
+};
+
+export const addPushTokenChangeListener = (uid) => {
+  if (!uid || Platform.OS === 'web' || typeof Notifications.addPushTokenListener !== 'function') {
+    return { remove: () => {} };
+  }
+  return Notifications.addPushTokenListener((token) => {
+    void saveUserPushToken(uid, token?.data).catch((error) => {
+      console.warn('[notificationService] Gagal menyinkronkan perubahan push token:', error);
+    });
+  });
+};
+
 /**
  * Mendaftarkan Expo Push Token perangkat pada subkoleksi privat
  * `users/{uid}/push_tokens/{tokenId}` untuk digunakan backend Admin SDK.
@@ -620,26 +649,8 @@ export const syncUserPushToken = async (uid, profile = null) => {
       return registration;
     }
 
-    // Menormalisasi metadata routing yang disimpan bersama token.
     const token = registration.token;
-    const platform = Platform.OS === 'ios' ? 'ios' : 'android';
-    const deviceName = String(Device.modelName || Device.deviceName || 'Mobile Device').slice(0, 80);
-    // FIREBASE REFERENCE: Token hanya disimpan pada subkoleksi privat per-user.
-    const userTokenRef = doc(db, ...buildUserPushTokenDocumentPath(uid, token));
-
-    await setDoc(
-      userTokenRef,
-      {
-        uid,
-        token,
-        platform,
-        deviceName,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-
-    await AsyncStorage.setItem(PUSH_TOKEN_STORAGE_KEY, token);
+    await saveUserPushToken(uid, token);
 
     return {
       success: true,

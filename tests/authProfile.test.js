@@ -42,4 +42,13 @@ describe('authentication profile validation', () => {
       roles: ['asisten'],
     })).toMatchObject({ valid: true, roles: ['asisten'] });
   });
+
+  test('does not derive privileged roles from a special email address', () => {
+    expect(validateAuthProfile({
+      ...validProfile,
+      email: 'aslab@praktikum.com',
+      role: 'praktikan',
+      roles: ['praktikan'],
+    })).toMatchObject({ valid: true, roles: ['praktikan'] });
+  });
 });
