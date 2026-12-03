@@ -24,7 +24,7 @@ Akun dapat memiliki lebih dari satu role. `roles` adalah hak akses yang diprovis
 |---|---|---|---:|---|
 | `uid` | string | Firebase Auth | Tidak | Sama dengan UID dokumen dan `request.auth.uid`. |
 | `email` | string | Firebase Auth | Tidak | Sama dengan email token saat registrasi. |
-| `nama` | string | Form/profil | Ya | Panjang 2â€“100 karakter. |
+| `nama` | string | Form/profil | Ya | Panjang 2–100 karakter. |
 | `nomorInduk` | string | Form/provisioning | Tidak | Identitas akademik tetap. |
 | `kelas` | string | Form/provisioning | Tidak | Wajib untuk akun yang memiliki role praktikan. |
 | `role` | `praktikan \| asisten` | Provisioning | Tidak | Role canonical/fallback dan harus ada di `roles`. |
@@ -72,7 +72,7 @@ flowchart TD
   Location --> Geo{Akurasi maksimal 50 m dan dalam radius?}
   Geo -- Ya --> Attendance[Simpan attendances/sessionId_uid]
   Geo -- Tidak --> Retry[Tolak dan berikan petunjuk pemulihan]
-  Choice -->|Izin| Reason[Isi alasan 10â€“1000 karakter]
+  Choice -->|Izin| Reason[Isi alasan 10–1000 karakter]
   Reason --> Leave[Simpan leave_requests/sessionId_uid]
   Leave --> Status[Pantau keputusan asisten]
 ```
