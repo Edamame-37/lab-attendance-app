@@ -25,7 +25,7 @@ import {
   submitLeaveRequest,
   subscribeStudentLeaveRequests,
 } from '../../services/permissionService';
-import { analyzeSentiment } from '../../services/aiService';
+import { classifyLeaveReason } from '../../services/aiService';
 
 const formatLeaveStatusLabel = (status) => {
   if (status === 'approved') return 'Disetujui';
@@ -189,14 +189,14 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
       let aiResult;
 
       try {
-        aiResult = analyzeSentiment(trimmedReason);
+        aiResult = classifyLeaveReason(trimmedReason);
       } catch (aiError) {
-        console.error('[AI EDOM] Gagal menganalisis:', aiError);
+        console.error('[AI Leave] Gagal menganalisis:', aiError);
 
         aiResult = {
-          category: null,
+          category: 'Perlu Verifikasi Manual',
           status: 'analysis_error',
-          experimental: true,
+          experimental: false,
           scoreType: null,
         };
       }
@@ -234,7 +234,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
 
       Alert.alert(
         'Pengajuan Terkirim',
-        'Pengajuan izin berhasil disimpan. Status saat ini: Menunggu verifikasi Asisten.',
+        `Pengajuan izin berhasil disimpan.\nKategori AI: ${aiResult.category || 'Perlu Verifikasi Manual'}\nStatus saat ini: Menunggu verifikasi Asisten.`,
         [
           {
             text: 'Lihat Status',
@@ -279,11 +279,13 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             },
           ]}
         >
-          <TouchableOpacity style={styles.backBtn} onPress={goBack}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={goBack}
+            accessibilityRole="button"
+            accessibilityLabel="Kembali"
+          >
             <Ionicons name="arrow-back" size={22} color={tema.textPrimary} />
-            <Text style={[styles.backText, { color: tema.textPrimary }]}>
-              Kembali
-            </Text>
           </TouchableOpacity>
 
           <View style={styles.navTitleWrap}>

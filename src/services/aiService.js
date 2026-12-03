@@ -3,7 +3,8 @@
  * Service ini tidak melakukan network request; model dan classifier dimuat dari repository.
  */
 import sentimentModule from '../../ai/sentiment';
-import model from '../../ai/model-edom.json';
+import edomModel from '../../ai/model-edom.json';
+import leaveReasonModel from '../../ai/model-leave-reason.json';
 
 // Mengambil factory classifier dari module CommonJS agar dapat digunakan oleh source ESM.
 const { createSentimentClassifier } = sentimentModule;
