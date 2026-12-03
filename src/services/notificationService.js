@@ -1,3 +1,7 @@
+/**
+ * Service notifikasi perangkat untuk permission, Android channel, local notification,
+ * Expo Push Token, listener interaksi, dan registrasi token pada Firestore.
+ */
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import * as Device from 'expo-device';
@@ -598,16 +602,19 @@ export const buildPushTokenDocId = (token) =>
  * @returns {Promise<{ success: boolean, token: string|null, message: string }>}
  */
 export const syncUserPushToken = async (uid, profile = null) => {
+  // Web tidak memakai native Expo Push Token dan UID kosong tidak dapat diregistrasikan.
   if (!uid || Platform.OS === 'web') {
     return { success: false, token: null, message: 'Sinkronisasi push token hanya berlaku pada Android/iOS.' };
   }
 
   try {
+    // DEVICE API: Meminta permission dan Expo Push Token perangkat.
     const registration = await registerForPushNotifications();
     if (!registration.success || !registration.token) {
       return registration;
     }
 
+    // Menormalisasi metadata routing yang disimpan bersama token.
     const token = registration.token;
     const tokenDocId = buildPushTokenDocId(token);
     const platform = Platform.OS === 'ios' ? 'ios' : 'android';
@@ -619,9 +626,11 @@ export const syncUserPushToken = async (uid, profile = null) => {
         ? [profile.role]
         : ['praktikan'];
 
+    // FIREBASE REFERENCE: Token disimpan per-user dan pada registry global.
     const userTokenRef = doc(db, 'users', uid, 'push_tokens', tokenDocId);
     const registryTokenRef = doc(db, 'device_push_tokens', tokenDocId);
 
+    // FIREBASE HIT: Menulis kedua dokumen paralel tanpa mengubah field yang tidak terkait.
     await Promise.all([
       setDoc(
         userTokenRef,
@@ -674,13 +683,16 @@ export const syncUserPushToken = async (uid, profile = null) => {
  * @returns {Promise<void>}
  */
 export const removeUserPushToken = async (uid) => {
+  // Tidak ada token native yang perlu dibersihkan pada web atau tanpa UID.
   if (!uid || Platform.OS === 'web') return;
 
   try {
+    // DEVICE STORAGE: Membaca token yang terakhir diregistrasikan perangkat ini.
     const savedToken = await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
     if (!savedToken) return;
 
     const tokenDocId = buildPushTokenDocId(savedToken);
+    // FIREBASE HIT: Menghapus token dari subcollection user dan registry global.
     await Promise.allSettled([
       deleteDoc(doc(db, 'users', uid, 'push_tokens', tokenDocId)),
       deleteDoc(doc(db, 'device_push_tokens', tokenDocId)),
