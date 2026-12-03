@@ -100,6 +100,7 @@ export default function LabTransferScreen() {
     setError('');
     try {
       if (transferType === 'students') {
+        // PEMBAGIAN MANUAL PRAKTIKAN: pindahkan membership secara atomik antar-lab.
         await transferStudentBetweenLabs({
           fromLabId,
           toLabId,
@@ -107,6 +108,7 @@ export default function LabTransferScreen() {
           userId: user.uid,
         });
       } else {
+        // PEMBAGIAN MANUAL ASPRAK: pindahkan membership tanpa mengubah ownership sesi lama.
         await transferAsprakBetweenLabs({
           fromLabId,
           toLabId,
