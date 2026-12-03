@@ -45,6 +45,26 @@ npm run seed:sessions -- --overwrite
 npm run seed:all -- --cleanup
 ```
 
+## Command Pembagian Lab
+
+```bash
+# Wajib dijalankan pertama: tampilkan rencana pembagian tanpa write ke Firestore
+npm run seed:assign-practicums:dry-run
+
+# Terapkan pembagian kelas A-D ke sessions, labs, dan users
+npm run seed:assign-practicums
+
+# Preview pembagian sekaligus rencana penghapusan sesi E/F yang tidak terbagi
+npm run seed:assign-practicums:dry-run:prune
+
+# Terapkan pembagian dan hapus sesi yang tidak memperoleh Asprak/peserta
+npm run seed:assign-practicums:prune
+```
+
+Pembagian otomatis menyinkronkan tiga tempat sekaligus: ownership/peserta pada `sessions`,
+membership pada `labs`, dan `assignedLabIds` pada `users`. Gunakan mode dry-run sebelum write,
+terutama ketika command diarahkan ke project Firebase non-development.
+
 ## Prasyarat Autentikasi
 
 - Login Firebase CLI (`npx firebase-tools login`) dengan akun pemilik project `ppk-mobile-praktikum`, **atau**
