@@ -1,3 +1,7 @@
+/**
+ * Service domain laboratorium untuk CRUD, jadwal, assignment anggota, dan transfer.
+ * Semua operasi multi-dokumen menggunakan batch atau transaction agar data konsisten.
+ */
 import {
   GeoPoint,
   addDoc,
@@ -16,24 +20,30 @@ import {
 import { db } from '../config/firebase';
 import { validateCoordinates } from './locationService';
 
+// Koleksi utama dan batas maksimum write Firestore per batch.
 export const LABS_COLLECTION = 'labs';
 const MAX_BATCH_WRITES = 500;
 
+// Helper normalisasi string digunakan pada seluruh input form/import.
 const cleanText = (value) => String(value ?? '').trim();
 const cleanIdentifier = (value) => cleanText(value).toLowerCase();
 
+/** Memparse field angka serta menerapkan nilai fallback dan batas domain. */
 const parseNumericField = (value, {
   fieldLabel,
   fallback,
   minimum,
   strictlyPositive = false,
 }) => {
+  // Mendukung format desimal Indonesia yang menggunakan koma.
   const rawValue = cleanText(value).replace(',', '.');
   const numberValue = rawValue === '' ? fallback : Number(rawValue);
+  // Menentukan aturan minimum inklusif atau eksklusif.
   const isBelowMinimum = strictlyPositive
     ? numberValue <= minimum
     : numberValue < minimum;
 
+  // Menolak NaN, Infinity, dan nilai di bawah batas.
   if (!Number.isFinite(numberValue) || isBelowMinimum) {
     const requirement = strictlyPositive
       ? `lebih dari ${minimum}`
@@ -44,6 +54,7 @@ const parseNumericField = (value, {
   return numberValue;
 };
 
+/** Menormalisasi satu anggota lab ke schema penyimpanan yang konsisten. */
 export const normalizeLabMember = (member, { requireClass = false } = {}) => {
   const uid = cleanText(member?.uid);
   const nama = cleanText(member?.nama);
@@ -51,9 +62,11 @@ export const normalizeLabMember = (member, { requireClass = false } = {}) => {
   const kelas = cleanText(member?.kelas);
   const email = cleanText(member?.email).toLowerCase();
 
+  // Nama dan nomor induk menjadi identitas minimum anggota.
   if (!nama || !nomorInduk) {
     throw new Error('Nama dan nomor induk anggota wajib diisi.');
   }
+  // Praktikan wajib memiliki kelas; Asprak tidak diwajibkan.
   if (requireClass && !kelas) {
     throw new Error(`Kelas praktikan ${nama} wajib diisi.`);
   }
@@ -67,6 +80,7 @@ export const normalizeLabMember = (member, { requireClass = false } = {}) => {
   };
 };
 
+/** Membandingkan anggota berdasarkan UID atau nomor induk yang dinormalisasi. */
 const membersMatch = (firstMember, secondMember) => {
   const firstUid = cleanIdentifier(firstMember?.uid);
   const secondUid = cleanIdentifier(secondMember?.uid);
@@ -79,13 +93,16 @@ const membersMatch = (firstMember, secondMember) => {
   );
 };
 
+/** Menggabungkan anggota lama dan baru tanpa membuat duplikasi identitas. */
 export const mergeLabMembers = (
   existingMembers = [],
   incomingMembers = [],
   options = {},
 ) => {
+  // Menormalisasi data lama agar hasil akhir selalu mengikuti schema terbaru.
   const mergedMembers = existingMembers.map((member) => normalizeLabMember(member, options));
 
+  // Setiap anggota baru memperbarui record lama atau ditambahkan sebagai record baru.
   for (const rawMember of incomingMembers) {
     const member = normalizeLabMember(rawMember, options);
     const existingIndex = mergedMembers.findIndex((current) => membersMatch(current, member));
@@ -103,6 +120,7 @@ export const mergeLabMembers = (
   return mergedMembers;
 };
 
+/** Mengambil UID unik untuk field denormalisasi *Ids pada dokumen lab. */
 const getMemberIds = (members) => [
   ...new Set(members.map((member) => cleanText(member.uid)).filter(Boolean)),
 ];
@@ -132,6 +150,7 @@ export const normalizeWeeklySchedule = (rawSchedule, pertemuanPerMinggu = 2) => 
   });
 };
 
+/** Memetakan DocumentSnapshot lab menjadi object yang siap digunakan UI. */
 const mapLabData = (id, data) => {
   const pertemuanPerMinggu =
     Number.isFinite(Number(data.pertemuanPerMinggu)) && Number(data.pertemuanPerMinggu) >= 1
@@ -174,6 +193,7 @@ const mapLabDocument = (documentSnapshot) => mapLabData(
   documentSnapshot.data(),
 );
 
+/** Memvalidasi dan menormalisasi input create/update laboratorium. */
 export const validateLabInput = (labInput) => {
   const name = cleanText(labInput?.name);
   const code = cleanText(labInput?.code).toUpperCase();
@@ -236,13 +256,16 @@ export const validateLabInput = (labInput) => {
   };
 };
 
+/** Memastikan operasi write memiliki UID pelaku untuk audit updatedBy. */
 const requireUserId = (userId) => {
   const cleanUserId = cleanText(userId);
   if (!cleanUserId) throw new Error('Sesi Aslab tidak tersedia. Silakan masuk kembali.');
   return cleanUserId;
 };
 
+/** FIREBASE HIT: Membaca daftar laboratorium. */
 export const getLabs = async ({ activeOnly = false } = {}) => {
+  // FIREBASE HIT: Mengambil snapshot koleksi labs.
   const snapshot = await getDocs(collection(db, LABS_COLLECTION));
   return snapshot.docs
     .map(mapLabDocument)
@@ -250,12 +273,14 @@ export const getLabs = async ({ activeOnly = false } = {}) => {
     .sort((firstLab, secondLab) => firstLab.name.localeCompare(secondLab.name));
 };
 
+/** FIREBASE HIT: Membaca satu laboratorium berdasarkan document ID. */
 export const getLabById = async (labId) => {
   if (!labId) return null;
   const snapshot = await getDoc(doc(db, LABS_COLLECTION, labId));
   return snapshot.exists() ? mapLabDocument(snapshot) : null;
 };
 
+/** FIREBASE HIT: Subscription realtime koleksi laboratorium. */
 export const subscribeToLabs = (onUpdate, onError, { activeOnly = false } = {}) => onSnapshot(
   collection(db, LABS_COLLECTION),
   (snapshot) => {
@@ -268,6 +293,7 @@ export const subscribeToLabs = (onUpdate, onError, { activeOnly = false } = {}) 
   onError,
 );
 
+/** FIREBASE HIT: Membuat dokumen laboratorium baru. */
 export const createLab = async (labInput, userId) => {
   const cleanUserId = requireUserId(userId);
   const validatedLab = validateLabInput(labInput);
@@ -286,6 +312,7 @@ export const createLab = async (labInput, userId) => {
   return reference.id;
 };
 
+/** FIREBASE HIT: Memperbarui konfigurasi laboratorium. */
 export const updateLab = async (labId, labInput, userId) => {
   if (!labId) throw new Error('ID laboratorium wajib diisi.');
   const cleanUserId = requireUserId(userId);
@@ -297,6 +324,7 @@ export const updateLab = async (labId, labInput, userId) => {
   });
 };
 
+/** FIREBASE HIT: Mengaktifkan/nonaktifkan lab setelah mengecek sesi aktif. */
 export const setLabActiveState = async (labId, isActive, userId) => {
   if (!labId) throw new Error('ID laboratorium wajib diisi.');
   const cleanUserId = requireUserId(userId);
@@ -320,6 +348,7 @@ export const setLabActiveState = async (labId, isActive, userId) => {
   });
 };
 
+/** FIREBASE HIT: Membuat banyak lab per mata kuliah menggunakan write batch. */
 export const bulkCreateLabsByCourse = async ({
   courseCode,
   courseName,
@@ -372,6 +401,7 @@ export const bulkCreateLabsByCourse = async ({
   return { success: true, count: ids.length, ids };
 };
 
+/** FIREBASE HIT: Menggabungkan daftar anggota ke satu lab secara atomik. */
 const bulkAssignMembersToLab = async ({
   labId,
   members,
@@ -387,6 +417,7 @@ const bulkAssignMembersToLab = async ({
   const cleanUserId = requireUserId(userId);
   const labReference = doc(db, LABS_COLLECTION, labId);
 
+  // FIREBASE HIT: Transaction mencegah lost update saat dua assignment bersamaan.
   return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(labReference);
     if (!snapshot.exists()) throw new Error('Laboratorium tujuan tidak ditemukan.');
@@ -408,6 +439,11 @@ const bulkAssignMembersToLab = async ({
   });
 };
 
+/**
+ * PEMBAGIAN MANUAL PRAKTIKAN: Menambahkan banyak praktikan dan menjaga
+ * `labs.studentMembers`/`labs.studentIds` sinkron.
+ * Operasi ini tidak mengubah `sessions.daftarPesertaIds` atau `users.assignedLabIds`.
+ */
 export const bulkAssignStudentsToLab = ({ students, ...params }) => bulkAssignMembersToLab({
   ...params,
   members: students,
@@ -416,6 +452,11 @@ export const bulkAssignStudentsToLab = ({ students, ...params }) => bulkAssignMe
   requireClass: true,
 });
 
+/**
+ * PEMBAGIAN MANUAL ASPRAK: Menambahkan banyak Asprak dan menjaga
+ * `labs.asprakMembers`/`labs.asprakIds` sinkron.
+ * Operasi ini tidak menetapkan `sessions.asistenId` atau `users.assignedLabIds`.
+ */
 export const bulkAssignAspraksToLab = ({ aspraks, ...params }) => bulkAssignMembersToLab({
   ...params,
   members: aspraks,
@@ -424,6 +465,7 @@ export const bulkAssignAspraksToLab = ({ aspraks, ...params }) => bulkAssignMemb
   requireClass: false,
 });
 
+/** Mencari anggota berdasarkan UID atau nomor induk. */
 const findMemberIndex = (members, identifier) => {
   const cleanTarget = cleanIdentifier(identifier);
   return members.findIndex((member) => (
@@ -432,6 +474,7 @@ const findMemberIndex = (members, identifier) => {
   ));
 };
 
+/** Memvalidasi parameter umum transfer antar-lab. */
 const validateTransferInput = ({ fromLabId, toLabId, identifier, userId }) => {
   if (!fromLabId || !toLabId) throw new Error('Laboratorium asal dan tujuan wajib dipilih.');
   if (fromLabId === toLabId) throw new Error('Laboratorium tujuan harus berbeda dari laboratorium asal.');
@@ -439,6 +482,10 @@ const validateTransferInput = ({ fromLabId, toLabId, identifier, userId }) => {
   return requireUserId(userId);
 };
 
+/**
+ * PEMBAGIAN MANUAL PRAKTIKAN: Memindahkan membership praktikan antar-lab dalam satu transaction.
+ * Jadwal sesi dan assignedLabIds user tidak diubah oleh operasi transfer ini.
+ */
 export const transferStudentBetweenLabs = async ({
   fromLabId,
   toLabId,
@@ -454,6 +501,7 @@ export const transferStudentBetweenLabs = async ({
   const sourceReference = doc(db, LABS_COLLECTION, fromLabId);
   const targetReference = doc(db, LABS_COLLECTION, toLabId);
 
+  // FIREBASE HIT: Source dan target dibaca/diubah atomik.
   return runTransaction(db, async (transaction) => {
     const [sourceSnapshot, targetSnapshot] = await Promise.all([
       transaction.get(sourceReference),
@@ -494,6 +542,10 @@ export const transferStudentBetweenLabs = async ({
   });
 };
 
+/**
+ * PEMBAGIAN MANUAL ASPRAK: Memindahkan membership Asprak/Aslab antar-lab secara atomik.
+ * Ownership sesi yang sudah ada tidak dipindahkan otomatis.
+ */
 export const transferAsprakBetweenLabs = async ({
   fromLabId,
   toLabId,
@@ -509,6 +561,7 @@ export const transferAsprakBetweenLabs = async ({
   const sourceReference = doc(db, LABS_COLLECTION, fromLabId);
   const targetReference = doc(db, LABS_COLLECTION, toLabId);
 
+  // FIREBASE HIT: Menjaga source dan target konsisten bila proses gagal di tengah.
   return runTransaction(db, async (transaction) => {
     const [sourceSnapshot, targetSnapshot] = await Promise.all([
       transaction.get(sourceReference),
