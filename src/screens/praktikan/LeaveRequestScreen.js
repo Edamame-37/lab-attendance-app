@@ -277,11 +277,13 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             },
           ]}
         >
-          <TouchableOpacity style={styles.backBtn} onPress={goBack}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={goBack}
+            accessibilityRole="button"
+            accessibilityLabel="Kembali"
+          >
             <Ionicons name="arrow-back" size={22} color={tema.textPrimary} />
-            <Text style={[styles.backText, { color: tema.textPrimary }]}>
-              Kembali
-            </Text>
           </TouchableOpacity>
 
           <View style={styles.navTitleWrap}>
