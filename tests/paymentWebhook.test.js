@@ -31,9 +31,28 @@ describe('Xendit Payment Webhook', () => {
     expect(result).toBe(false);
   });
 
+  test('should reject a callback token with a different length without throwing', () => {
+    expect(() =>
+      verifyXenditCallbackToken('valid-token-plus-extra', 'valid-token')
+    ).not.toThrow();
+
+    const result = verifyXenditCallbackToken(
+      'valid-token-plus-extra',
+      'valid-token'
+    );
+
+    expect(result).toBe(false);
+  });
+
   test('should map PAID status to success', () => {
     expect(
       mapXenditStatusToPaymentStatus('PAID')
+    ).toBe('success');
+  });
+
+  test('should map SETTLED status to success', () => {
+    expect(
+      mapXenditStatusToPaymentStatus('SETTLED')
     ).toBe('success');
   });
 

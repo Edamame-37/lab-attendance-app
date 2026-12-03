@@ -41,6 +41,7 @@ app.use(cors({
     callback(new Error('Origin tidak diizinkan oleh kebijakan CORS.'));
   },
 }));
+
 app.use((error, _req, res, next) => {
   if (error?.message === 'Origin tidak diizinkan oleh kebijakan CORS.') {
     return res.status(403).json({ message: error.message });
@@ -196,6 +197,122 @@ async function updatePayment(externalId, invoice) {
   return result;
 }
 
+// Durasi invoice Xendit (86400 detik) dipakai sebagai fallback saat expiresAt lama belum tersimpan.
+const INVOICE_DURATION_MS = 86_400_000;
+// Batas waktu klaim pembuatan invoice sebelum dianggap basi dan boleh diambil alih request lain.
+const CREATE_CLAIM_TIMEOUT_MS = 60_000;
+
+class PaymentRequestError extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.name = 'PaymentRequestError';
+    this.statusCode = statusCode;
+  }
+}
+
+// Mengubah Timestamp Firestore, Date, atau string tanggal menjadi milidetik.
+function toMillisValue(value) {
+  if (!value) return null;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+
+  const parsed = new Date(value).getTime();
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+// Menentukan batas berlaku invoice pending: expiresAt diutamakan, lalu createdAt + durasi invoice.
+function resolvePaymentExpiryMs(payment) {
+  const explicitExpiry = toMillisValue(payment?.expiresAt);
+  if (explicitExpiry) return explicitExpiry;
+
+  const createdAt = toMillisValue(payment?.createdAt);
+  if (createdAt) return createdAt + INVOICE_DURATION_MS;
+
+  return null;
+}
+
+// Mencari invoice pending yang masih berlaku agar transaksi tidak dibuat ganda.
+async function findReusablePendingPayment(fine) {
+  const orderId = fine?.latestOrderId;
+  if (!orderId) return null;
+
+  const snapshot = await payments.doc(orderId).get();
+  if (!snapshot.exists) return null;
+
+  const payment = snapshot.data();
+  if (payment.status !== 'pending' || !payment.xenditInvoiceId) return null;
+
+  const expiryMs = resolvePaymentExpiryMs(payment);
+  if (expiryMs && expiryMs > Date.now()) {
+    return { externalId: orderId, payment };
+  }
+
+  // Tanpa expiresAt atau sudah lewat, cek status final ke Xendit sebelum memutuskan.
+  try {
+    const invoice = await getXenditInvoiceById(payment.xenditInvoiceId);
+    const mappedStatus = mapXenditStatusToPaymentStatus(invoice.status);
+    const invoiceExpiryMs = toMillisValue(invoice.expiry_date);
+
+    if (
+      mappedStatus === 'pending' &&
+      (!invoiceExpiryMs || invoiceExpiryMs > Date.now())
+    ) {
+      if (invoice.expiry_date) {
+        await payments.doc(orderId).update({
+          expiresAt: new Date(invoice.expiry_date),
+          updatedAt: FieldValue.serverTimestamp(),
+        }).catch(() => {});
+      }
+
+      return { externalId: orderId, payment };
+    }
+
+    if (mappedStatus !== 'pending') {
+      await updatePayment(orderId, invoice);
+    }
+
+    return null;
+  } catch (error) {
+    // Jika verifikasi gagal, invoice lama tetap dipakai agar tidak terjadi tagihan ganda.
+    console.warn(
+      'Gagal memverifikasi invoice pending, invoice lama digunakan ulang:',
+      error?.message || error
+    );
+    return { externalId: orderId, payment };
+  }
+}
+
+// Melepas klaim pembuatan invoice bila pembuatan invoice gagal.
+async function releasePaymentClaim(fineRef, externalId) {
+  try {
+    await adminDb.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(fineRef);
+      if (!snapshot.exists) return;
+      if (snapshot.data().latestOrderId !== externalId) return;
+
+      transaction.update(fineRef, {
+        latestOrderId: null,
+        latestInvoiceId: null,
+        latestInvoiceUrl: null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    console.warn('Gagal melepas klaim invoice:', error?.message || error);
+  }
+}
+
+function reusePaymentResponse(payment, fallbackAmount) {
+  return {
+    success: true,
+    externalId: payment.externalId || null,
+    invoiceId: payment.xenditInvoiceId,
+    invoiceUrl: payment.invoiceUrl,
+    status: 'pending',
+    amount: Number(payment.amount) || fallbackAmount,
+  };
+}
+
 // Membuat invoice pembayaran denda.
 app.post('/api/payments/create', authenticate, async (req, res) => {
   try {
@@ -232,47 +349,153 @@ app.post('/api/payments/create', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'Nominal tagihan tidak valid.' });
     }
 
-    const externalId = `FINE-${fineId.slice(0, 16)}-${Date.now()}`;
-
-    const invoice = await createXenditInvoice({
-      externalId,
-      amount,
-      description: `Pembayaran denda ${fine.sessionName || 'praktikum'}`,
-      payerEmail: req.user.email || undefined,
-      successRedirectUrl: process.env.XENDIT_SUCCESS_REDIRECT_URL,
-      failureRedirectUrl: process.env.XENDIT_FAILURE_REDIRECT_URL,
-    });
-
-    if (invoice.external_id !== externalId || Number(invoice.amount) !== amount) {
-      throw new PaymentIdentityError('Identitas invoice baru dari Xendit tidak cocok.');
+    // Gunakan ulang invoice pending yang masih berlaku (idempoten di sisi server).
+    const reusable = await findReusablePendingPayment(fine);
+    if (reusable) {
+      return res.status(200).json(
+        reusePaymentResponse({ ...reusable.payment, externalId: reusable.externalId }, amount)
+      );
     }
 
-    await payments.doc(externalId).set({
-      externalId,
-      xenditInvoiceId: invoice.id,
-      invoiceUrl: invoice.invoice_url,
-      fineId,
-      sessionId: fine.sessionId || null,
-      sessionName: fine.sessionName || 'Praktikum',
-      labName: fine.labName || null,
-      studentId: req.user.uid,
-      studentName: fine.studentName || null,
-      amount,
-      status: 'pending',
-      xenditStatus: invoice.status || 'PENDING',
-      paymentMethod: null,
-      paymentChannel: null,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+    // external_id unik per percobaan pembuatan invoice.
+    const externalId = `FINE-${fineId.slice(0, 16)}-${Date.now()}`;
+
+    // Klaim atomik pada dokumen denda mencegah dua request membuat invoice bersamaan.
+    const claim = await adminDb.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(fineRef);
+
+      if (!snapshot.exists) {
+        throw new PaymentRequestError(404, 'Tagihan tidak ditemukan.');
+      }
+
+      const currentFine = snapshot.data();
+
+      if (currentFine.studentId !== req.user.uid) {
+        throw new PaymentRequestError(403, 'Akses tagihan ditolak.');
+      }
+
+      if (currentFine.paymentStatus === 'success') {
+        throw new PaymentRequestError(400, 'Tagihan sudah dibayar.');
+      }
+
+      const currentOrderId = currentFine.latestOrderId;
+      if (currentOrderId && currentOrderId !== externalId) {
+        const paymentSnapshot = await transaction.get(payments.doc(currentOrderId));
+
+        if (paymentSnapshot.exists) {
+          const existingPayment = paymentSnapshot.data();
+          const existingExpiryMs = resolvePaymentExpiryMs(existingPayment);
+
+          if (
+            existingPayment.status === 'pending' &&
+            existingExpiryMs &&
+            existingExpiryMs > Date.now()
+          ) {
+            return {
+              reusable: {
+                externalId: currentOrderId,
+                payment: existingPayment,
+              },
+            };
+          }
+        } else {
+          // latestOrderId tanpa dokumen transaksi menandakan request lain sedang membuat invoice.
+          const updatedMs = toMillisValue(currentFine.updatedAt);
+          if (
+            updatedMs &&
+            Date.now() - updatedMs < CREATE_CLAIM_TIMEOUT_MS
+          ) {
+            return { inProgress: true };
+          }
+        }
+      }
+
+      transaction.update(fineRef, {
+        latestOrderId: externalId,
+        latestInvoiceId: null,
+        latestInvoiceUrl: null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      return { reserved: true };
     });
 
-    await fineRef.update({
-      latestOrderId: externalId,
-      latestInvoiceId: invoice.id,
-      latestInvoiceUrl: invoice.invoice_url,
-      paymentStatus: 'pending',
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    if (claim.reusable) {
+      return res.status(200).json(
+        reusePaymentResponse(
+          { ...claim.reusable.payment, externalId: claim.reusable.externalId },
+          amount
+        )
+      );
+    }
+
+    if (claim.inProgress) {
+      return res.status(409).json({
+        message: 'Pembayaran lain sedang diproses. Silakan coba lagi beberapa saat.',
+      });
+    }
+
+    let invoice;
+    try {
+      invoice = await createXenditInvoice({
+        externalId,
+        amount,
+        description: `Pembayaran denda ${fine.sessionName || 'praktikum'}`,
+        payerEmail: req.user.email || undefined,
+        successRedirectUrl: process.env.XENDIT_SUCCESS_REDIRECT_URL,
+        failureRedirectUrl: process.env.XENDIT_FAILURE_REDIRECT_URL,
+      });
+
+      if (invoice.external_id !== externalId || Number(invoice.amount) !== amount) {
+        throw new PaymentIdentityError('Identitas invoice baru dari Xendit tidak cocok.');
+      }
+    } catch (error) {
+      await releasePaymentClaim(fineRef, externalId);
+      throw error;
+    }
+
+    // Simpan transaksi hanya setelah invoice Xendit valid dan klaim masih milik request ini.
+    try {
+      await adminDb.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(fineRef);
+        const latestOrderId = snapshot.exists
+          ? snapshot.data().latestOrderId
+          : null;
+
+        transaction.set(payments.doc(externalId), {
+          externalId,
+          xenditInvoiceId: invoice.id,
+          invoiceUrl: invoice.invoice_url,
+          fineId,
+          sessionId: fine.sessionId || null,
+          sessionName: fine.sessionName || 'Praktikum',
+          labName: fine.labName || null,
+          studentId: req.user.uid,
+          studentName: fine.studentName || null,
+          amount,
+          status: 'pending',
+          xenditStatus: invoice.status || 'PENDING',
+          paymentMethod: null,
+          paymentChannel: null,
+          billedAt: fine.createdAt || FieldValue.serverTimestamp(),
+          expiresAt: invoice.expiry_date ? new Date(invoice.expiry_date) : null,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        if (latestOrderId === externalId) {
+          transaction.update(fineRef, {
+            latestInvoiceId: invoice.id,
+            latestInvoiceUrl: invoice.invoice_url,
+            paymentStatus: 'pending',
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      });
+    } catch (error) {
+      await releasePaymentClaim(fineRef, externalId);
+      throw error;
+    }
 
     return res.status(201).json({
       success: true,
@@ -284,6 +507,9 @@ app.post('/api/payments/create', authenticate, async (req, res) => {
     });
   } catch (error) {
     console.error('Create payment error:', error);
+    if (error instanceof PaymentRequestError) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
     return res.status(500).json({
       message: error.message || 'Gagal membuat invoice pembayaran.',
     });
