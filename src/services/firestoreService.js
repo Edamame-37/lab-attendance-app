@@ -488,18 +488,30 @@ export const filterSessionsForAsprak = (sessions = [], labs = [], asprakUid) => 
   const cleanUid = String(asprakUid || '').trim();
   if (!cleanUid) return sessions.filter(isSessionAssigned);
 
-  // PEMBAGIAN ASPRAK PRIORITAS 1: session.asistenId adalah ownership paling spesifik.
-  const explicitlyOwned = sessions.filter((session) => session?.asistenId === cleanUid);
-  if (explicitlyOwned.length > 0) {
-    return explicitlyOwned;
-  }
-
   // PEMBAGIAN ASPRAK PRIORITAS 2: turunkan lab binaan dari labs.asprakIds.
   const assignedLabIds = new Set(
     (labs || [])
       .filter((lab) => Array.isArray(lab.asprakIds) && lab.asprakIds.includes(cleanUid))
       .map((lab) => lab.id)
   );
+
+  // PEMBAGIAN ASPRAK PRIORITAS 1: session.asistenId adalah ownership paling spesifik,
+  // ditambah sesi bersama pada lab binaan (asistenId kosong dengan peserta terdaftar).
+  const explicitlyOwned = sessions.filter((session) => session?.asistenId === cleanUid);
+  if (explicitlyOwned.length > 0) {
+    const sharedAssignedOnLab = sessions.filter((session) => {
+      const ownerId = String(session?.asistenId || '').trim();
+      return (
+        !ownerId &&
+        Boolean(session?.labId && assignedLabIds.has(session.labId) && isSessionAssigned(session))
+      );
+    });
+    if (sharedAssignedOnLab.length === 0) return explicitlyOwned;
+    const merged = new Map();
+    explicitlyOwned.forEach((session) => merged.set(session.id, session));
+    sharedAssignedOnLab.forEach((session) => merged.set(session.id, session));
+    return Array.from(merged.values());
+  }
 
   // Fallback jika Asprak belum punya sesi eksplisit: hanya sesi di lab binaannya yang tidak dimiliki Asprak lain
   return sessions.filter((session) => {
