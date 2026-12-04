@@ -12,6 +12,8 @@ const {
   getDoc,
   getDocs,
   query,
+  serverTimestamp,
+  setLogLevel,
   setDoc,
   updateDoc,
   where,
@@ -23,6 +25,7 @@ describeWithEmulator('Firestore security boundaries', () => {
   let testEnvironment;
 
   beforeAll(async () => {
+    setLogLevel('silent');
     const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
     // Jest Expo menyediakan fetch mock yang tidak cocok untuk auto-discovery hub.
     // Host Firestore sudah eksplisit sehingga discovery tidak diperlukan.
@@ -58,7 +61,10 @@ describeWithEmulator('Firestore security boundaries', () => {
           role: 'aslab', roles: ['aslab'], accountStatus: 'active',
         }),
         setDoc(doc(database, 'labs', 'lab-1'), {
-          asprakIds: ['asprak-1'], studentIds: ['student-1'],
+          asprakIds: ['asprak-1'], studentIds: ['student-1'], isActive: true,
+        }),
+        setDoc(doc(database, 'classes', 'ti-3a'), {
+          code: 'TI-3A', name: 'Teknik Informatika 3A', isActive: true,
         }),
         setDoc(doc(database, 'users', 'student-1', 'push_tokens', 'token-1'), {
           uid: 'student-1', token: 'ExpoPushToken[token-1]', platform: 'android',
@@ -135,6 +141,60 @@ describeWithEmulator('Firestore security boundaries', () => {
     const aslabDb = testEnvironment.authenticatedContext('aslab-1').firestore();
     await assertFails(updateDoc(doc(aslabDb, 'labs', 'lab-1'), {
       studentIds: ['student-1', 'student-2'],
+    }));
+  });
+
+  test('hanya Aslab yang dapat membuat kelas resmi', async () => {
+    const aslabDb = testEnvironment.authenticatedContext('aslab-1').firestore();
+    const studentDb = testEnvironment.authenticatedContext('student-1').firestore();
+    const classData = {
+      code: 'TI-3B',
+      name: 'Teknik Informatika 3B',
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: 'aslab-1',
+    };
+    await assertSucceeds(setDoc(doc(aslabDb, 'classes', 'ti-3b'), classData));
+    await assertFails(setDoc(doc(studentDb, 'classes', 'ti-3c'), {
+      ...classData,
+      code: 'TI-3C',
+      name: 'Teknik Informatika 3C',
+      updatedBy: 'student-1',
+    }));
+  });
+
+  test('sesi baru wajib merujuk kelas aktif dengan kode yang konsisten', async () => {
+    const asprakDb = testEnvironment.authenticatedContext('asprak-1').firestore();
+    const sessionData = {
+      kodeMataKuliah: 'PPK-2026',
+      namaPraktikum: 'Praktikum PPK',
+      topikMateri: 'Topik',
+      classId: 'ti-3a',
+      kelas: 'TI-3A',
+      labId: 'lab-1',
+      ruangLab: 'Lab 1',
+      hari: 'Senin',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      namaAsisten: 'Asprak Satu',
+      asistenId: 'asprak-1',
+      status: 'closed',
+      statusSesi: 'DITUTUP',
+      catatanPembuka: '',
+      waktuBuka: null,
+      waktuTutup: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(doc(asprakDb, 'sessions', 'session-valid-class'), sessionData));
+    await assertFails(setDoc(doc(asprakDb, 'sessions', 'session-missing-class'), {
+      ...sessionData,
+      classId: 'unknown',
+    }));
+    await assertFails(setDoc(doc(asprakDb, 'sessions', 'session-mismatched-class'), {
+      ...sessionData,
+      kelas: 'TI-3B',
     }));
   });
 });

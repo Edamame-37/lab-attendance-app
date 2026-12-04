@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { BadgeStatus } from '@/components/common/BadgeStatus';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -164,6 +164,7 @@ export default function DashboardScreen(): React.JSX.Element {
           <>
             <Shortcut theme={tema} label="Dashboard Lab" icon="grid-outline" onPress={() => router.push('/dashboard-aslab')} primary />
             <Shortcut theme={tema} label="Kelola Lab" icon="business-outline" onPress={() => router.push('/lokasi-lab')} />
+            <Shortcut theme={tema} label="Kelola Kelas" icon="school-outline" onPress={() => router.push('/kelas' as Href)} />
             <Shortcut theme={tema} label="Bulk Insert" icon="cloud-upload-outline" onPress={() => router.push('/bulk-insert')} />
             <Shortcut theme={tema} label="Transfer Lab" icon="swap-horizontal-outline" onPress={() => router.push('/transfer-lab')} />
             <Shortcut theme={tema} label="Peta Lab" icon="map-outline" onPress={() => router.push('/peta-lab')} />

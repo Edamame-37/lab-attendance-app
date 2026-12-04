@@ -31,6 +31,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useAttendance } from '@/hooks/useAttendance';
 import { AttendanceRecapCard } from '@/components/asisten/AttendanceRecapCard';
 import { subscribeToLabs } from '@/services/labService';
+import { subscribeToClasses } from '@/services/classService';
 import {
   canAsprakManageLab,
   filterSessionsForUser,
@@ -61,6 +62,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
   const [formNamaPraktikum, setFormNamaPraktikum] = useState<string>('');
   const [formTopik, setFormTopik] = useState<string>('');
   const [formKelas, setFormKelas] = useState<string>('A');
+  const [formClassId, setFormClassId] = useState<string>('');
   const [formRuangLab, setFormRuangLab] = useState<string>('Lab RPL 1');
   const [formLabId, setFormLabId] = useState<string>('');
   const [formHari, setFormHari] = useState<string>('Senin');
@@ -97,6 +99,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
   const handleDeleteSession = attendanceHook.handleDeleteSession;
 
   const [activeLabs, setActiveLabs] = useState<any[]>([]);
+  const [activeClasses, setActiveClasses] = useState<any[]>([]);
 
   useEffect(() => {
     const unsubscribe = subscribeToLabs(
@@ -110,6 +113,19 @@ export default function SessionManagementScreen(): React.JSX.Element {
     );
     return unsubscribe;
   }, [role, userProfile?.uid]);
+
+  useEffect(() => subscribeToClasses(
+    (classes: any[]) => {
+      setActiveClasses(classes);
+      setFormClassId((currentClassId) => {
+        if (currentClassId || classes.length === 0) return currentClassId;
+        setFormKelas(classes[0].code);
+        return classes[0].id;
+      });
+    },
+    (classError: Error) => console.warn('Gagal memuat kelas:', classError),
+    { activeOnly: true },
+  ), []);
 
   // Ticker 30 detik & sinkronisasi auto-close sesi kedaluwarsa + pencatatan TIDAK_HADIR oleh Asisten
   useEffect(() => {
@@ -166,7 +182,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
 
   // Handler Buat Sesi Baru (SRS-FT-02 & SRS-FT-21)
   const onSubmitCreateSession = async () => {
-    if (!formNamaPraktikum.trim() || !formKelas.trim() || !formLabId) {
+    if (!formNamaPraktikum.trim() || !formClassId || !formKelas.trim() || !formLabId) {
       Alert.alert('Validasi Gagal', 'Nama praktikum, kelas, dan laboratorium wajib diisi.');
       return;
     }
@@ -188,6 +204,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
       namaPraktikum: formNamaPraktikum.trim(),
       topikMateri: formTopik.trim(),
       kelas: formKelas.trim(),
+      classId: formClassId,
       labId: formLabId,
       ruangLab: selectedLab?.name || formRuangLab.trim(),
       hari: formHari.trim(),
@@ -229,6 +246,9 @@ export default function SessionManagementScreen(): React.JSX.Element {
     setFormNamaPraktikum(sesi.namaPraktikum || '');
     setFormTopik(sesi.topikMateri || '');
     setFormKelas(sesi.kelas || '');
+    setFormClassId(
+      sesi.classId || activeClasses.find((item) => item.code === sesi.kelas)?.id || ''
+    );
     setFormRuangLab(sesi.ruangLab || '');
     setFormLabId(sesi.labId || '');
     setFormHari(sesi.hari || 'Senin');
@@ -243,7 +263,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
   // Handler Simpan Perubahan Sesi (SRS-FT-02)
   const onSubmitUpdateSession = async () => {
     if (!targetSessionToEdit) return;
-    if (!formNamaPraktikum.trim() || !formKelas.trim() || !formLabId) {
+    if (!formNamaPraktikum.trim() || !formClassId || !formKelas.trim() || !formLabId) {
       Alert.alert('Validasi Gagal', 'Nama praktikum, kelas, dan laboratorium wajib diisi.');
       return;
     }
@@ -261,6 +281,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
       namaPraktikum: formNamaPraktikum.trim(),
       topikMateri: formTopik.trim(),
       kelas: formKelas.trim(),
+      classId: formClassId,
       labId: formLabId,
       ruangLab: selectedLab?.name || formRuangLab.trim(),
       hari: formHari.trim(),
@@ -419,7 +440,8 @@ export default function SessionManagementScreen(): React.JSX.Element {
                   setFormKode(defaultLab?.courseCode || 'PPK-2026');
                   setFormNamaPraktikum(defaultLab?.courseName ? `Praktikum ${defaultLab.courseName}` : '');
                   setFormTopik('');
-                  setFormKelas('A');
+                  setFormClassId(activeClasses[0]?.id || '');
+                  setFormKelas(activeClasses[0]?.code || '');
                   setFormRuangLab(defaultLab?.name || '');
                   setFormLabId(defaultLab?.id || '');
                   setFormHari(defaultLab?.jadwalMingguan?.[0]?.hari || 'Senin');
@@ -852,23 +874,35 @@ export default function SessionManagementScreen(): React.JSX.Element {
                   onFocus={() => scrollModalToBottom(createModalScrollRef)}
                 />
 
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TextInput
-                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                    placeholder="Kelas (cth: A)"
-                    placeholderTextColor={tema.textMuted}
-                    value={formKelas}
-                    onChangeText={setFormKelas}
-                    onFocus={() => scrollModalToBottom(createModalScrollRef)}
-                  />
-                  <TextInput
-                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                    placeholder="Ruang Lab"
-                    placeholderTextColor={tema.textMuted}
-                    value={formRuangLab}
-                    editable={false}
-                  />
-                </View>
+                <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Kelas aktif</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.labSelectorRow}>
+                  {activeClasses.map((classItem) => (
+                    <TouchableOpacity
+                      key={classItem.id}
+                      style={[
+                        styles.labOption,
+                        { borderColor: formClassId === classItem.id ? tema.accent : tema.border },
+                        formClassId === classItem.id && { backgroundColor: tema.accentSurface },
+                      ]}
+                      onPress={() => {
+                        setFormClassId(classItem.id);
+                        setFormKelas(classItem.code);
+                      }}
+                    >
+                      <Text style={[styles.labOptionText, { color: formClassId === classItem.id ? tema.accent : tema.textSecondary }]}>
+                        {classItem.code}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  {activeClasses.length === 0 ? <Text style={styles.labEmptyText}>Belum ada kelas aktif. Minta Aslab membuat kelas.</Text> : null}
+                </ScrollView>
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Ruang Lab"
+                  placeholderTextColor={tema.textMuted}
+                  value={formRuangLab}
+                  editable={false}
+                />
 
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TextInput
@@ -1011,23 +1045,34 @@ export default function SessionManagementScreen(): React.JSX.Element {
                   </View>
                 ) : null}
 
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TextInput
-                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                    placeholder="Kelas"
-                    placeholderTextColor={tema.textMuted}
-                    value={formKelas}
-                    onChangeText={setFormKelas}
-                    onFocus={() => scrollModalToBottom(editModalScrollRef)}
-                  />
-                  <TextInput
-                    style={[styles.modalInput, { flex: 1, borderColor: tema.border, color: tema.textPrimary }]}
-                    placeholder="Ruang Lab"
-                    placeholderTextColor={tema.textMuted}
-                    value={formRuangLab}
-                    editable={false}
-                  />
-                </View>
+                <Text style={[styles.labSelectorLabel, { color: tema.textSecondary }]}>Kelas aktif</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.labSelectorRow}>
+                  {activeClasses.map((classItem) => (
+                    <TouchableOpacity
+                      key={classItem.id}
+                      style={[
+                        styles.labOption,
+                        { borderColor: formClassId === classItem.id ? tema.accent : tema.border },
+                        formClassId === classItem.id && { backgroundColor: tema.accentSurface },
+                      ]}
+                      onPress={() => {
+                        setFormClassId(classItem.id);
+                        setFormKelas(classItem.code);
+                      }}
+                    >
+                      <Text style={[styles.labOptionText, { color: formClassId === classItem.id ? tema.accent : tema.textSecondary }]}>
+                        {classItem.code}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+                <TextInput
+                  style={[styles.modalInput, { borderColor: tema.border, color: tema.textPrimary }]}
+                  placeholder="Ruang Lab"
+                  placeholderTextColor={tema.textMuted}
+                  value={formRuangLab}
+                  editable={false}
+                />
 
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TextInput

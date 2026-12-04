@@ -146,6 +146,7 @@ export interface JadwalSesi {
   kodeMataKuliah: string;
   namaPraktikum: string;
   topikMateri: string;
+  classId?: string;
   kelas: string;
   ruangLab: string;
   hari: string;
