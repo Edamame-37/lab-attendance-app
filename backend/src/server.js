@@ -24,6 +24,7 @@ const {
   validateAttendanceRequest,
 } = require('./attendanceValidation');
 const { assignMembersToLab, transferLabMember } = require('./labMemberService');
+const { startAttendanceReconciliation } = require('./attendanceReconciliation');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -1004,9 +1005,21 @@ app.use((req, res) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Payment backend berjalan di port ${PORT}`);
   });
+
+  // Jalankan rekonsiliasi otomatis sesi selesai agar peserta tanpa presensi tercatat TIDAK_HADIR.
+  const reconciliationEnabled = process.env.ATTENDANCE_RECONCILIATION_ENABLED !== 'false';
+  if (reconciliationEnabled) {
+    const stopAttendanceReconciliation = startAttendanceReconciliation({
+      adminDb,
+      FieldValue,
+      Timestamp,
+      intervalMs: Number(process.env.ATTENDANCE_RECONCILIATION_INTERVAL_MS || 60_000),
+    });
+    server.on('close', stopAttendanceReconciliation);
+  }
 }
 
 module.exports = app;
