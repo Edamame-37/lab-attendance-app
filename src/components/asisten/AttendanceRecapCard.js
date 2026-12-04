@@ -54,11 +54,11 @@ export const AttendanceRecapCard = ({
         <View
           style={[
             styles.liveBadge,
-            { backgroundColor: tema.statusHadirBg || '#DCFCE7' },
+            { backgroundColor: tema.statusHadirBg || '#E6F2ED' },
           ]}
         >
-          <View style={[styles.liveDot, { backgroundColor: tema.statusHadir || '#16A34A' }]} />
-          <Text style={[styles.liveText, { color: tema.statusHadir || '#16A34A' }]}>
+          <View style={[styles.liveDot, { backgroundColor: tema.statusHadir || '#0E6B47' }]} />
+          <Text style={[styles.liveText, { color: tema.statusHadir || '#0E6B47' }]}>
             LIVE
           </Text>
         </View>
@@ -74,7 +74,7 @@ export const AttendanceRecapCard = ({
         </View>
         <View style={[styles.statDivider, { backgroundColor: tema.borderSubtle }]} />
         <View style={styles.statBox}>
-          <Text style={[styles.statValue, { color: tema.statusHadir || '#16A34A' }]}>
+          <Text style={[styles.statValue, { color: tema.statusHadir || '#0E6B47' }]}>
             {totalTepatWaktu}
           </Text>
           <Text style={[styles.statLabel, { color: tema.textSecondary }]}>Tepat</Text>
@@ -132,12 +132,12 @@ export const AttendanceRecapCard = ({
               ? '#FEE2E2'
               : isLate
                 ? '#FEF3C7'
-                : tema.statusHadirBg || '#DCFCE7';
+                : tema.statusHadirBg || '#E6F2ED';
             const pillColor = isAbsent
               ? '#B91C1C'
               : isLate
                 ? '#B45309'
-                : tema.statusHadir || '#16A34A';
+                : tema.statusHadir || '#0E6B47';
             const pillLabel = isAbsent
               ? 'TIDAK HADIR'
               : isLate

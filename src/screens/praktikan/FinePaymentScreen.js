@@ -66,7 +66,8 @@ export default function FinePaymentScreen({
   onCheckStatus,
   loading = false,
 }) {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
 
   const totalUnpaid = fines
     .filter((fine) => fine.paymentStatus !== 'success')
@@ -140,12 +141,12 @@ export default function FinePaymentScreen({
               <TouchableOpacity
                 style={[
                   styles.checkButton,
-                  { borderColor: tema.accent, opacity: loading ? 0.6 : 1 },
+                  { borderColor: accentFg, opacity: loading ? 0.6 : 1 },
                 ]}
                 onPress={() => onCheckStatus?.(item)}
                 disabled={!onCheckStatus || loading}
               >
-                <Text style={[styles.checkButtonText, { color: tema.accent }]}>
+                <Text style={[styles.checkButtonText, { color: accentFg }]}>
                   Cek Status Pembayaran
                 </Text>
               </TouchableOpacity>
@@ -176,7 +177,7 @@ export default function FinePaymentScreen({
         <Text style={[styles.summaryLabel, { color: tema.textSecondary }]}>
           Total tagihan belum lunas
         </Text>
-        <Text style={[styles.summaryAmount, { color: tema.accent }]}>
+        <Text style={[styles.summaryAmount, { color: accentFg }]}>
           {formatRupiah(totalUnpaid)}
         </Text>
       </View>

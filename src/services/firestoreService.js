@@ -43,6 +43,7 @@ import {
   toTimestampMillis,
 } from './fineService.js';
 import { dispatchRemotePushNotification } from './remotePushDispatch.js';
+import { backendRequest } from './backendApi.js';
 
 // Nama koleksi utama di Firestore
 export const COLLECTIONS = {
@@ -1073,7 +1074,28 @@ export const checkExistingAttendance = async (sessionId, studentId) => {
 /**
  * Mencatat presensi praktikan ke Firestore dengan pencegahan presensi ganda (SRS-FT-03)
  */
-export const submitAttendance = async ({
+export const submitAttendance = async ({ sessionId, deviceLocation }) => {
+  try {
+    return await backendRequest('/api/attendance', {
+      method: 'POST',
+      body: JSON.stringify({
+        sessionId,
+        location: deviceLocation,
+      }),
+    });
+  } catch (error) {
+    return {
+      success: false,
+      message: error?.message || 'Presensi tidak dapat diproses oleh server.',
+    };
+  }
+};
+
+/**
+ * @deprecated Jalur tulis langsung dipertahankan sementara untuk kompatibilitas
+ * migrasi. Firestore Rules menolaknya; gunakan submitAttendance melalui backend.
+ */
+export const submitAttendanceDirectLegacy = async ({
   sessionId,
   studentId,
   studentName,

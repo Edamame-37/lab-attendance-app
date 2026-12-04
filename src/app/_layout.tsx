@@ -1,7 +1,8 @@
-import React from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Stack, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { BrandLogo } from '@/components/common/BrandLogo';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import useActivityNotifications from '@/hooks/useActivityNotifications';
@@ -10,15 +11,42 @@ import useFinePaymentNotifications from '@/hooks/useFinePaymentNotifications';
 function RootNavigator(): React.JSX.Element {
   const { tema, modeTema } = useApp();
   const { isAuthenticated, isLoading, role } = useAuth();
+  const [showSplash, setShowSplash] = useState(true);
+
+  // Tampilkan splash screen berlogo saat awal membuka aplikasi (termasuk Expo Go & web)
+  useEffect(() => {
+    const splashTimer = setTimeout(() => {
+      setShowSplash(false);
+    }, 1200);
+    return () => clearTimeout(splashTimer);
+  }, []);
 
   // Aktifkan inisialisasi izin/channel, notifikasi sesi/jadwal/izin, deep-link, serta notifikasi denda & pembayaran
   useActivityNotifications();
   useFinePaymentNotifications();
 
-  if (isLoading) {
+  if (isLoading || showSplash) {
+    const isDark = modeTema === 'dark';
     return (
-      <View style={[styles.loadingContainer, { backgroundColor: tema.canvas }]}>
-        <ActivityIndicator size="large" color={tema.accent} />
+      <View style={[styles.loadingContainer, { backgroundColor: isDark ? tema.canvas : '#FFFFFF' }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <BrandLogo
+          size={120}
+          mode={modeTema}
+          style={styles.splashLogo}
+          accessibilityLabel="Logo VERVE Presensi Praktikum"
+        />
+        <Text style={[styles.splashTitle, { color: isDark ? '#FFFFFF' : '#0E6B47' }]}>
+          VERVE
+        </Text>
+        <Text style={[styles.splashSubtitle, { color: isDark ? tema.textSecondary : '#6B7280' }]}>
+          Presensi Praktikum
+        </Text>
+        <ActivityIndicator
+          size="large"
+          color={isDark ? '#FFFFFF' : '#0E6B47'}
+          style={styles.splashSpinner}
+        />
       </View>
     );
   }
@@ -125,5 +153,22 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  splashLogo: {
+    marginBottom: 16,
+  },
+  splashTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  splashSubtitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  splashSpinner: {
+    marginTop: 24,
   },
 });

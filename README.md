@@ -80,11 +80,11 @@ Status pada tabel menunjukkan cakupan implementasi fitur, bukan hasil acceptance
 | Kode SRS | Fitur | Peran | Implementasi | Status | Berkas Utama |
 |---|---|---|---|---|---|
 | FT-01 | Autentikasi pengguna | Praktikan, Asisten | Registrasi praktikan, login, logout, persistence sesi, dan profil Firestore. | Tersedia | `src/services/authService.js`, `src/context/AuthContext.js` |
-| FT-02 | Pengelolaan sesi | Asisten | CRUD sesi, pemilihan laboratorium, serta kontrol buka/tutup sesi. Domain kelas terpisah belum lengkap. | Parsial | `src/app/sesi.tsx`, `src/services/firestoreService.js` |
-| FT-03 | Presensi satu kali | Praktikan | ID dokumen deterministik `${sessionId}_${studentId}` dan validasi duplikasi di client serta Rules. | Tersedia | `src/services/firestoreService.js`, `firestore.rules` |
+| FT-02 | Pengelolaan sesi | Asisten | CRUD sesi, pemilihan laboratorium, serta kontrol buka/tutup sesi. Domain kelas terpisah belum lengkap. | Parsial | `src/screens/asisten/SessionManagementScreen.tsx`, `src/services/firestoreService.js` |
+| FT-03 | Presensi satu kali | Praktikan | Backend memverifikasi identitas, assignment, sesi, dan ID deterministik `${sessionId}_${studentId}` sebelum menulis presensi. | Tersedia | `backend/src/attendanceValidation.js`, `src/services/firestoreService.js` |
 | FT-04 | Sinkronisasi real-time | Praktikan, Asisten | Listener Firestore untuk sesi, presensi pengguna, dan rekap sesi. | Tersedia | `src/hooks/useAttendance.js`, `src/services/firestoreService.js` |
 | FT-05 | Pengajuan izin | Praktikan | Memilih sesi aktif, mengisi alasan, dan menyimpan pengajuan berstatus `pending`. | Tersedia | `src/screens/praktikan/LeaveRequestScreen.js`, `src/services/permissionService.js` |
-| FT-06 | Analisis sentimen EDOM | Praktikan, Asisten | Inferensi LinearSVC lokal dengan label positif, netral, atau negatif. | Eksperimental | `ai/model-edom.json`, `ai/sentiment.js`, `src/services/aiService.js` |
+| FT-06 | Analisis AI lokal | Praktikan, Asisten | Classifier EDOM dan kategori alasan izin berjalan lokal; hasil alasan tetap bersifat informasi pendukung. | Tersedia (EDOM eksperimental) | `ai/model-edom.json`, `ai/model-leave-reason.json`, `src/services/aiService.js` |
 | FT-07 | Review izin | Praktikan, Asisten | Review transaksional menjadi `approved` atau `rejected` dan pemantauan status real-time. | Tersedia | `src/screens/asisten/LeaveReviewScreen.js`, `src/screens/praktikan/LeaveStatusScreen.js` |
 | FT-08 | Validasi dan keamanan | Praktikan, Asisten | Validasi profil, protected routes per role, Firestore Security Rules, serta composite indexes. | Tersedia | `src/domain/auth.ts`, `src/app/_layout.tsx`, `firestore.rules`, `firestore.indexes.json` |
 
@@ -93,10 +93,10 @@ Status pada tabel menunjukkan cakupan implementasi fitur, bukan hasil acceptance
 | Kode SRS | Fitur | Peran | Implementasi | Status | Berkas Utama |
 |---|---|---|---|---|---|
 | FT-09 | Halaman presensi khusus | Praktikan | Pemilihan sesi, status sesi, status lokasi, dan status presensi pengguna. | Tersedia | `src/screens/praktikan/AttendanceCheckScreen.js` |
-| FT-10 | Validasi lokasi dan radius | Praktikan | GPS berakurasi maksimal 50 meter, perhitungan Haversine, validasi radius, lokasi kedaluwarsa, dan anti-duplikasi. | Tersedia | `src/services/locationService.js`, `src/services/firestoreService.js`, `firestore.rules` |
-| FT-11 | Pengelolaan lokasi lab | Asisten | Tambah, ubah, aktifkan, dan nonaktifkan laboratorium beserta koordinat dan radius. | Tersedia | `src/screens/asisten/LabLocationManageScreen.js`, `src/services/labService.js` |
+| FT-10 | Validasi lokasi dan radius | Praktikan | Backend memvalidasi GPS maksimal 50 meter, freshness, mock-location flag, Haversine, radius, sesi, dan assignment. | Tersedia | `src/services/locationService.js`, `backend/src/attendanceValidation.js` |
+| FT-11 | Pengelolaan lokasi lab | Aslab | Tambah, ubah, aktifkan, dan nonaktifkan laboratorium beserta koordinat dan radius. | Tersedia | `src/screens/asisten/LabLocationManageScreen.js`, `src/services/labService.js` |
 | FT-12 | Peta laboratorium | Praktikan, Asisten | Marker lab, lokasi pengguna, jarak ke lab, serta sesi berlangsung dan berikutnya. | Tersedia | `src/screens/maps/LabMapScreen.js`, `src/components/maps/LabActivitySheet.js` |
-| FT-13 | Notifikasi kegiatan | Praktikan, Asisten | Android notification channel, permission, push token retrieval, dan local notification helper. Pengiriman remote belum tersedia. | Parsial | `src/services/notificationService.js` |
+| FT-13 | Notifikasi kegiatan | Praktikan, Asisten | Channel, permission, token lifecycle, local fallback, remote push backend, dan deep-link untuk sesi serta izin. | Tersedia; perlu development build | `src/services/notificationService.js`, `backend/src/server.js` |
 | FT-14 | Permission dan kondisi perangkat | Praktikan, Asisten | Status izin lokasi/notifikasi, GPS, koneksi, location watcher, dan banner pemulihan. | Tersedia | `src/hooks/useDevicePermissionsAndAlerts.js`, `src/components/common/DeviceConditionBanner.js` |
 
 ### Sprint 4 — Aslab, Denda, dan Pembayaran
@@ -105,14 +105,14 @@ Status pada tabel menunjukkan cakupan implementasi fitur, bukan hasil acceptance
 |---|---|---|---|---|---|
 | FT-15 | Role dan otorisasi Aslab | Aslab | Menambahkan role `aslab`, validasi profil, route guard, dan pembatasan akses melalui Firestore Security Rules. | Tersedia | `src/domain/auth.ts`, `src/components/navigation/RoleRouteGuard.tsx`, `firestore.rules` |
 | FT-16 | Pengelolaan laboratorium | Aslab | Mengelola identitas lab, mata kuliah, lokasi, radius presensi, grace period, nominal denda, dan status aktif. | Tersedia | `src/services/labService.js`, `src/screens/asisten/LabLocationManageScreen.js` |
-| FT-17 | Bulk dan single insert | Aslab | Tiga alur terpisah untuk lab, praktikan, dan Asprak dengan template CSV, staging, accept/deny, serta edit inline sebelum commit. | Tersedia | `src/screens/aslab/BulkInsertScreen.js`, `src/components/aslab/BulkStagingList.js`, `src/services/bulkTemplateService.js` |
-| FT-18 | Transfer anggota lab | Aslab | Memindahkan praktikan, Asprak, atau Aslab antar-laboratorium tanpa mengubah jadwal praktikum. | Tersedia | `src/screens/aslab/LabTransferScreen.js`, `src/services/labService.js` |
-| FT-19 | Dashboard Aslab | Aslab | Filter hari, minggu, dan bulan untuk metrik lab, praktikan, kegiatan, jadwal, riwayat aktivitas, dan keuangan denda real-time. | Tersedia | `src/screens/aslab/AslabDashboardScreen.js`, `src/services/aslabDashboardService.js` |
-| FT-20 | Pengelolaan sesi terfokus | Asprak | Membatasi pengelolaan sesi dan presensi pada laboratorium yang ditugaskan kepada Asprak. | Tersedia | `src/app/sesi.tsx`, `src/services/firestoreService.js`, `firestore.rules` |
-| FT-21 | Keterlambatan dan denda | Praktikan, Asprak | Menghitung keterlambatan dari grace period dan membuat satu tagihan denda ber-ID deterministik; izin disetujui dibebaskan dari denda. | Tersedia | `src/services/fineService.js`, `src/screens/praktikan/AttendanceCheckScreen.js`, `src/screens/asisten/LeaveReviewScreen.js` |
+| FT-17 | Bulk dan single assignment | Aslab | Import lab dan assignment akun existing berdasarkan UID/email/NIM dengan staging, validasi role, serta sinkronisasi lab-user melalui backend. | Tersedia | `src/screens/aslab/BulkInsertScreen.js`, `backend/src/labMemberService.js` |
+| FT-18 | Transfer anggota lab | Aslab | Backend memindahkan praktikan, Asprak, atau Aslab secara atomik dan menyinkronkan assignment pengguna. | Tersedia | `src/screens/aslab/LabTransferScreen.js`, `backend/src/labMemberService.js` |
+| FT-19 | Dashboard Aslab | Aslab | Filter hari, minggu, dan bulan untuk metrik lab, praktikan, kegiatan, jadwal, riwayat aktivitas, dan keuangan denda real-time dengan query berbatas periode. | Tersedia | `src/screens/aslab/AslabDashboardScreen.js`, `src/services/aslabDashboardRepository.js` |
+| FT-20 | Pengelolaan sesi terfokus | Asprak | Membatasi pengelolaan sesi dan presensi pada laboratorium yang ditugaskan kepada Asprak. | Tersedia | `src/screens/asisten/SessionManagementScreen.tsx`, `src/services/firestoreService.js`, `firestore.rules` |
+| FT-21 | Keterlambatan dan denda | Praktikan, Asprak | Backend menghitung keterlambatan dari waktu server dan menulis presensi serta fine deterministik dalam satu transaksi; izin disetujui dibebaskan. | Tersedia | `backend/src/attendanceValidation.js`, `backend/src/server.js` |
 | FT-22 | Backend pembayaran Xendit | Praktikan | Backend memverifikasi Firebase ID Token, membuat invoice Xendit Test Mode, dan memvalidasi webhook dengan callback token. | Perlu konfigurasi | `backend/src/server.js`, `backend/src/xenditClient.js`, `backend/src/firebaseAdmin.js` |
 | FT-23 | Tagihan dan riwayat pembayaran | Praktikan | Menampilkan tagihan, membuka checkout Xendit, memantau status real-time, dan menyimpan riwayat transaksi persisten. | Tersedia | `src/screens/praktikan/FinePaymentScreen.js`, `src/screens/praktikan/PaymentHistoryScreen.js`, `src/services/paymentService.js` |
-| FT-24 | Notifikasi pembayaran dan finalisasi UI | Praktikan, Asprak, Aslab | Notifikasi lokal untuk tagihan dan perubahan pembayaran serta navigasi terproteksi bagi tiga peran. Pengiriman remote belum tersedia. | Parsial | `src/hooks/useFinePaymentNotifications.js`, `src/services/notificationService.js`, `src/app/_layout.tsx` |
+| FT-24 | Notifikasi pembayaran dan finalisasi UI | Praktikan, Asprak, Aslab | Remote/local notification dengan event key, deduplikasi, deep-link, dan navigasi terproteksi bagi tiga peran. | Tersedia; perlu acceptance test | `src/hooks/useFinePaymentNotifications.js`, `backend/src/server.js`, `src/app/_layout.tsx` |
 
 ## Arsitektur dan Alur Utama
 
@@ -130,10 +130,13 @@ flowchart TD
   Session --> Attendance
 
   Attendance --> GPS[Expo Location]
-  Attendance --> Firestore[(Cloud Firestore)]
+  Attendance --> AttendanceApi[Backend Presensi Terautentikasi]
+  AttendanceApi --> Firestore[(Cloud Firestore)]
   Firestore --> Rules[Firestore Security Rules]
   Firestore --> Recap[Rekap Real-time]
   Firestore --> Fine[Denda Keterlambatan]
+  Lab --> MembershipApi[Backend Assignment Anggota]
+  MembershipApi --> Firestore
   Fine --> Payment[Backend Payment dan Xendit]
   Payment --> Firestore
 
@@ -308,7 +311,7 @@ Jalankan quality gate sebelum membuat commit atau build:
 
 ```bash
 npm run validate
-npm run test:rules       # Memerlukan Java 17+
+npm run test:rules       # Memerlukan JDK 21
 npx expo-doctor
 npx expo install --check
 ```
