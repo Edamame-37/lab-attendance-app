@@ -116,6 +116,16 @@ Perubahan role aktif menyebabkan route yang tidak lagi berhak diakses dilepas da
 - Hanya asisten pemilik sesi yang dapat mengubah atau menghapus sesi tersebut.
 - Keputusan izin menyimpan nama dan UID reviewer; pengajuan yang sudah diputuskan tidak dapat diproses ulang.
 
+## Rekonsiliasi Ketidakhadiran Otomatis (Backend)
+
+Selain fallback idempoten di aplikasi klien, backend menjalankan rekonsiliasi otoritatif via Firebase Admin SDK (`backend/src/attendanceReconciliation.js`) saat startup dan setiap interval periodik (`ATTENDANCE_RECONCILIATION_ENABLED=true`, default `ATTENDANCE_RECONCILIATION_INTERVAL_MS=60000`):
+
+1. Memindai koleksi `sessions` pada lookback 7 hari terakhir yang telah melewati `jadwalSelesaiAt`.
+2. Memeriksa setiap peserta aktif (`praktikan`) dalam `daftarPesertaIds` / `daftarPeserta` melalui transaksi Firestore per dokumen `${sessionId}_${studentId}`.
+3. Melewati peserta yang sudah memiliki dokumen `attendances` atau dokumen `leave_requests` berstatus `approved`.
+4. Membuat dokumen `attendances/{sessionId}_{studentId}` dengan status `TIDAK_HADIR` (`attendancePunctuality: "ABSENT"`, `recordedBy: "system_auto_close"`) secara atomik sehingga aman terhadap race condition saat presensi masuk bersamaan dengan penutupan sesi.
+5. Menutup sesi menjadi `status: "closed"`, `statusSesi: "SELESAI"`, dan mengisi `autoClosedAt` apabila belum berstatus `SELESAI`.
+
 ## Provisioning dan Migrasi
 
 1. Jalankan `npm run migrate:user-roles` untuk dry-run profil lama.

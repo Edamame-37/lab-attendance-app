@@ -19,6 +19,7 @@ Folder ini berisi skrip seeding modular untuk seluruh koleksi Cloud Firestore pa
 Sebelum menerapkan Rules terbaru pada database lama, jalankan `npm run migrate:leave-lab-ids` untuk dry run lalu `npm run migrate:leave-lab-ids:apply` setelah hasilnya diperiksa.
 | `seeder/seed-fsm-schedule.mjs` | `npm run seed:fsm-schedule` | `labs` & `sessions` *(+ `--reset-non-users`)* | 4 lab resmi (`Lab B`, `Lab C`, `Lab D`, `Lab AP`) & 36 jadwal sesi kelas tunggal (`A–F`, tanpa akhiran `2`) |
 | `seeder/assign-random-practicums.mjs` | `npm run seed:assign-practicums` | `sessions`, `labs`, & `users` *(+ `--prune-unassigned`)* | Pembagian 7 praktikum per kelas sesuai `user.kelas` praktikan & 1 kelas penuh (`A/B/C/D`) per Asprak |
+| `seeder/seed-weekly-attendances.mjs` | `npm run seed:weekly-attendances` | `sessions`, `attendances`, & `fines` *(default dry-run, `--apply` untuk menulis)* | Penjadwalan sesi minggu WIB berjalan & simulasi `ON_TIME`, `LATE`, `ABSENT` + laporan per praktikan |
 
 ## Flag CLI
 
@@ -66,6 +67,28 @@ npm run seed:assign-practicums:prune
 Pembagian otomatis menyinkronkan tiga tempat sekaligus: ownership/peserta pada `sessions`,
 membership pada `labs`, dan `assignedLabIds` pada `users`. Gunakan mode dry-run sebelum write,
 terutama ketika command diarahkan ke project Firebase non-development.
+
+## Command Simulasi Presensi Minggu Berjalan
+
+```bash
+# Default selalu dry-run: tampilkan jadwal minggu WIB berjalan dan ringkasan per praktikan
+npm run seed:weekly-attendances
+
+# Gunakan seed acak kustom agar distribusi ON_TIME / LATE / ABSENT tetap reproducible
+npm run seed:weekly-attendances -- --seed=minggu-1-wib
+
+# Terapkan pembaruan jadwal sesi serta dokumen presensi & denda baru ke Firestore
+npm run seed:weekly-attendances:apply
+
+# Kombinasi apply dengan seed tertentu
+npm run seed:weekly-attendances:apply -- --seed=minggu-1-wib
+```
+
+Karakteristik skrip mingguan:
+- Menghitung rentang Senin–Minggu berdasarkan zona waktu **WIB** dan hanya membuat presensi untuk sesi yang jadwalnya sudah berakhir (`jadwalSelesaiAt <= waktu sekarang`); sesi mendatang ditandai `DITUTUP` tanpa data presensi palsu.
+- Memastikan setiap praktikan dengan minimal 3 sesi selesai mendapat variasi `ON_TIME`, `LATE`, dan `ABSENT`, serta menerbitkan tagihan `fines` berstatus `pending` untuk hasil `LATE`.
+- Idempoten dan non-destruktif: presensi, denda, maupun pengajuan izin berstatus `approved` yang sudah ada tidak ditimpa.
+- Menampilkan laporan per praktikan berisi jumlah tepat waktu, terlambat, tidak hadir, serta daftar praktikum yang dilewatkan.
 
 ## Prasyarat Autentikasi
 
