@@ -44,7 +44,8 @@ import {
 
 export default function SessionManagementScreen(): React.JSX.Element {
   const router = useRouter();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const { role, userProfile } = useAuth();
 
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
@@ -437,7 +438,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
 
               {/* Banner Penugasan Laboratorium Asprak (SRS-FT-20) */}
               <View style={[styles.asprakNoticeBox, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
-                <Ionicons name="shield-checkmark" size={18} color={tema.accent} />
+                <Ionicons name="shield-checkmark" size={18} color={accentFg} />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.asprakNoticeTitle, { color: tema.textPrimary }]}>
                     Pengelolaan Sesi Terfokus Asprak
@@ -463,7 +464,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
                   {selectedSessionId === activeSelectedSession.id && attendances.length > 0 && (
                     <View style={[styles.punctualityCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
                       <View style={styles.punctualityHeader}>
-                        <Ionicons name="timer-outline" size={18} color={tema.accent} />
+                        <Ionicons name="timer-outline" size={18} color={accentFg} />
                         <Text style={[styles.punctualityTitle, { color: tema.textPrimary }]}>
                           Ketepatan Waktu & Status Denda ({attendances.length} Mahasiswa)
                         </Text>
@@ -477,12 +478,12 @@ export default function SessionManagementScreen(): React.JSX.Element {
                           ? '#FEE2E2'
                           : isLate
                             ? '#FEF3C7'
-                            : (tema.statusHadirBg || '#DCFCE7');
+                            : (tema.statusHadirBg || '#E6F2ED');
                         const badgeColor = isAbsent
                           ? '#DC2626'
                           : isLate
                             ? '#D97706'
-                            : (tema.statusHadir || '#16A34A');
+                            : (tema.statusHadir || '#0E6B47');
                         const badgeIcon = isAbsent
                           ? 'close-circle'
                           : isLate
@@ -582,7 +583,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
                       <View style={styles.cardHeader}>
                         <View style={{ flex: 1 }}>
                           <View style={styles.kodeRow}>
-                            <Text style={[styles.kodeBadge, { color: tema.accent, borderColor: tema.accent }]}>
+                            <Text style={[styles.kodeBadge, { color: accentFg, borderColor: accentFg }]}>
                               {sesi.kodeMataKuliah || 'PRAK'}
                             </Text>
                             <Text style={[styles.kelasBadge, { backgroundColor: tema.surfaceRaised, color: tema.textSecondary }]}>
@@ -597,19 +598,19 @@ export default function SessionManagementScreen(): React.JSX.Element {
                         <View
                           style={[
                             styles.statusPill,
-                            { backgroundColor: isOpen ? tema.statusHadirBg || '#DCFCE7' : tema.surfaceRaised },
+                            { backgroundColor: isOpen ? tema.statusHadirBg || '#E6F2ED' : tema.surfaceRaised },
                           ]}
                         >
                           <View
                             style={[
                               styles.statusDot,
-                              { backgroundColor: isOpen ? tema.statusHadir || '#16A34A' : tema.textMuted },
+                              { backgroundColor: isOpen ? tema.statusHadir || '#0E6B47' : tema.textMuted },
                             ]}
                           />
                           <Text
                             style={[
                               styles.statusPillText,
-                              { color: isOpen ? tema.statusHadir || '#16A34A' : tema.textMuted },
+                              { color: isOpen ? tema.statusHadir || '#0E6B47' : tema.textMuted },
                             ]}
                           >
                             {statusLabel}
@@ -637,8 +638,8 @@ export default function SessionManagementScreen(): React.JSX.Element {
                       </View>
 
                       {sesi.catatanPembuka ? (
-                        <View style={[styles.catatanBox, { backgroundColor: tema.accentSurface || '#ECFDF5' }]}>
-                          <Text style={[styles.catatanText, { color: tema.accent }]}>
+                        <View style={[styles.catatanBox, { backgroundColor: tema.accentSurface || '#E6F2ED' }]}>
+                          <Text style={[styles.catatanText, { color: accentFg }]}>
                             📢 Pengumuman: {sesi.catatanPembuka}
                           </Text>
                         </View>
@@ -669,7 +670,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
                           </View>
                         ) : (
                           <TouchableOpacity
-                            style={[styles.btnActionControl, { backgroundColor: tema.statusHadirBg || '#DCFCE7' }]}
+                            style={[styles.btnActionControl, { backgroundColor: tema.statusHadirBg || '#E6F2ED' }]}
                             onPress={() => {
                               setTargetSessionToOpen(sesi);
                               setOpenCatatan('');
@@ -677,8 +678,8 @@ export default function SessionManagementScreen(): React.JSX.Element {
                             }}
                             disabled={actionLoading}
                           >
-                            <Ionicons name="radio-outline" size={14} color={tema.statusHadir || '#16A34A'} />
-                            <Text style={[styles.btnActionControlText, { color: tema.statusHadir || '#16A34A' }]}>
+                            <Ionicons name="radio-outline" size={14} color={tema.statusHadir || '#0E6B47'} />
+                            <Text style={[styles.btnActionControlText, { color: tema.statusHadir || '#0E6B47' }]}>
                               Buka Sesi
                             </Text>
                           </TouchableOpacity>
@@ -789,7 +790,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
                         setFormRuangLab(lab.name);
                       }}
                     >
-                      <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
+                      <Text style={[styles.labOptionText, { color: formLabId === lab.id ? accentFg : tema.textSecondary }]}>
                         {lab.name}
                       </Text>
                     </TouchableOpacity>
@@ -804,14 +805,14 @@ export default function SessionManagementScreen(): React.JSX.Element {
                 {/* Kebijakan Grace Period, Denda & Pertemuan Mingguan (SRS-FT-21) */}
                 {formLabId ? (
                   <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
-                    <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                    <Ionicons name="information-circle-outline" size={16} color={accentFg} />
                     <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
                       Toleransi{' '}
                       <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
                         {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} mnt pasca mulai
                       </Text>
                       {' · '}
-                      <Text style={{ fontWeight: '700', color: tema.accent }}>
+                      <Text style={{ fontWeight: '700', color: accentFg }}>
                         {manageableLabs.find((l) => l.id === formLabId)?.pertemuanPerMinggu ?? 2}x/minggu
                       </Text>
                       {' · Denda '}
@@ -978,7 +979,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
                         setFormRuangLab(lab.name);
                       }}
                     >
-                      <Text style={[styles.labOptionText, { color: formLabId === lab.id ? tema.accent : tema.textSecondary }]}>
+                      <Text style={[styles.labOptionText, { color: formLabId === lab.id ? accentFg : tema.textSecondary }]}>
                         {lab.name}
                       </Text>
                     </TouchableOpacity>
@@ -993,14 +994,14 @@ export default function SessionManagementScreen(): React.JSX.Element {
                 {/* Kebijakan Grace Period, Denda & Pertemuan Mingguan (SRS-FT-21) */}
                 {formLabId ? (
                   <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
-                    <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                    <Ionicons name="information-circle-outline" size={16} color={accentFg} />
                     <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
                       Toleransi{' '}
                       <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
                         {manageableLabs.find((l) => l.id === formLabId)?.gracePeriodMinutes ?? 15} mnt pasca mulai
                       </Text>
                       {' · '}
-                      <Text style={{ fontWeight: '700', color: tema.accent }}>
+                      <Text style={{ fontWeight: '700', color: accentFg }}>
                         {manageableLabs.find((l) => l.id === formLabId)?.pertemuanPerMinggu ?? 2}x/minggu
                       </Text>
                       {' · Denda '}
@@ -1139,7 +1140,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
 
                 {/* Info Kebijakan Toleransi & Denda Sesi (SRS-FT-21) */}
                 <View style={[styles.policyBanner, { backgroundColor: tema.surfaceRaised, borderColor: tema.border, marginBottom: 10 }]}>
-                  <Ionicons name="information-circle-outline" size={16} color={tema.accent} />
+                  <Ionicons name="information-circle-outline" size={16} color={accentFg} />
                   <Text style={[styles.policyBannerText, { color: tema.textSecondary }]}>
                     Toleransi keterlambatan:{' '}
                     <Text style={{ fontWeight: '700', color: tema.textPrimary }}>
@@ -1171,7 +1172,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
                     <Text style={{ color: tema.textPrimary }}>Batal</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.btnModalSubmit, { backgroundColor: tema.statusHadir || '#16A34A' }]}
+                    style={[styles.btnModalSubmit, { backgroundColor: tema.statusHadir || '#0E6B47' }]}
                     onPress={onConfirmOpenSession}
                     disabled={actionLoading}
                   >

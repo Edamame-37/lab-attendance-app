@@ -51,7 +51,7 @@ const DeviceConditionBanner = ({
       <Text style={styles.title}>Kondisi Perangkat</Text>
 
       {loading ? (
-        <ActivityIndicator color="#2F625B" style={styles.loader} />
+        <ActivityIndicator color="#0E6B47" style={styles.loader} />
       ) : null}
 
       {conditions.map((item) => (
@@ -62,12 +62,12 @@ const DeviceConditionBanner = ({
             <Ionicons
               name={item.active ? 'checkmark-circle' : 'alert-circle'}
               size={18}
-              color={item.active ? '#2F9B69' : '#D97757'}
+              color={item.active ? '#0E6B47' : '#D97757'}
             />
             <Text
               style={[
                 styles.statusText,
-                { color: item.active ? '#2F9B69' : '#D97757' },
+                { color: item.active ? '#0E6B47' : '#D97757' },
               ]}
             >
               {item.active ? 'Aktif' : 'Tidak aktif'}
@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   button: {
-    backgroundColor: '#2F625B',
+    backgroundColor: '#0E6B47',
     padding: 9,
     borderRadius: 7,
     alignSelf: 'flex-start',

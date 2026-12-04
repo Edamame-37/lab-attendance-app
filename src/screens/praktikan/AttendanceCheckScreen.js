@@ -33,7 +33,8 @@ export default function AttendanceCheckScreen() {
   const requestedSessionId = Array.isArray(params.sessionId)
     ? params.sessionId[0]
     : params.sessionId;
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const { user, userProfile } = useAuth();
   const [sessions, setSessions] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(requestedSessionId || '');
@@ -371,7 +372,7 @@ export default function AttendanceCheckScreen() {
                   <Ionicons
                     name={isSelected ? 'radio-button-on' : 'radio-button-off'}
                     size={20}
-                    color={isSelected ? tema.accent : tema.textMuted}
+                    color={isSelected ? accentFg : tema.textMuted}
                   />
                 </TouchableOpacity>
               );
@@ -415,7 +416,7 @@ export default function AttendanceCheckScreen() {
                   color: isMarkedAbsent
                     ? '#DC2626'
                     : isAlreadyAttended
-                      ? '#059669'
+                      ? '#0E6B47'
                       : tema.textPrimary,
                 },
               ]}
