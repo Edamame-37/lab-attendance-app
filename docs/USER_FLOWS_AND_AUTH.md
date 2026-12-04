@@ -100,7 +100,7 @@ Proteksi diterapkan berlapis melalui `Stack.Protected` dan `Tabs.Protected`:
 | Publik | `/login`, `/register` |
 | Semua akun aktif | `/(tabs)`, `/peta-lab` |
 | Asisten | `/sesi`, `/review-izin`, tab Rekap |
-| Aslab | `/dashboard-aslab`, `/lokasi-lab`, `/bulk-insert`, `/transfer-lab`, tab Rekap |
+| Aslab | `/dashboard-aslab`, `/lokasi-lab`, `/kelas`, `/bulk-insert`, `/transfer-lab`, tab Rekap |
 | Praktikan | `/presensi-lokasi`, `/pengajuan-izin`, `/status-izin`, tab Presensi |
 
 Perubahan role aktif menyebabkan route yang tidak lagi berhak diakses dilepas dari navigator dan pengguna dikembalikan ke dashboard.
@@ -110,6 +110,7 @@ Perubahan role aktif menyebabkan route yang tidak lagi berhak diakses dilepas da
 - Presensi menggunakan ID deterministik `${sessionId}_${uid}` sehingga satu akun hanya dapat presensi sekali per sesi.
 - Pengajuan izin menggunakan ID deterministik yang sama sehingga satu akun hanya dapat membuat satu pengajuan per sesi.
 - Nama, NIM, kelas, dan UID pada presensi/izin diverifikasi terhadap profil server, bukan dipercaya dari input UI.
+- Sesi baru menyimpan `classId` yang merujuk dokumen `classes` aktif serta kode `kelas` untuk kompatibilitas query lama.
 - Presensi hanya diterima backend untuk sesi terbuka, assignment yang sesuai, lab aktif, lokasi maksimal berumur satu menit, akurasi maksimal 50 meter, bukan lokasi simulasi yang terdeteksi, dan jarak dalam radius lab.
 - Attendance hadir dan fine tidak dapat dibuat langsung oleh client; keduanya ditulis atomik oleh Firebase Admin.
 - Hanya asisten pemilik sesi yang dapat mengubah atau menghapus sesi tersebut.
@@ -120,6 +121,7 @@ Perubahan role aktif menyebabkan route yang tidak lagi berhak diakses dilepas da
 1. Jalankan `npm run migrate:user-roles` untuk dry-run profil lama.
 2. Tinjau profil tanpa role valid secara manual.
 3. Jalankan `npm run migrate:user-roles -- --apply` menggunakan kredensial administratif.
+4. Jalankan `npm run migrate:classes` untuk meninjau kelas/sesi lama, lalu `npm run migrate:classes:apply` setelah hasil dry-run disetujui.
 4. Pastikan akun asisten memiliki `roles` yang memuat `asisten` dan `accountStatus: "active"`.
 5. Deploy Rules dan indexes setelah migrasi data tervalidasi.
 
