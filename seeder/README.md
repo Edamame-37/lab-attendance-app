@@ -20,7 +20,7 @@ Sebelum menerapkan Rules terbaru pada database lama, jalankan `npm run migrate:l
 | `seeder/seed-fsm-schedule.mjs` | `npm run seed:fsm-schedule` | `labs` & `sessions` *(+ `--reset-non-users`)* | 4 lab resmi (`Lab B`, `Lab C`, `Lab D`, `Lab AP`) & 36 jadwal sesi kelas tunggal (`A–F`, tanpa akhiran `2`) |
 | `seeder/assign-random-practicums.mjs` | `npm run seed:assign-practicums` | `sessions`, `labs`, & `users` *(+ `--prune-unassigned`)* | Pembagian 7 praktikum per kelas sesuai `user.kelas` praktikan & 1 kelas penuh (`A/B/C/D`) per Asprak |
 | `seeder/seed-weekly-attendances.mjs` | `npm run seed:weekly-attendances` | `sessions`, `attendances`, & `fines` *(default dry-run, `--apply` untuk menulis)* | Penjadwalan sesi minggu WIB berjalan & simulasi `ON_TIME`, `LATE`, `ABSENT` + laporan per praktikan |
-| `seeder/seed-replacement-session.mjs` | `npm run seed:replacement` | `labs`, `sessions`, & `users` *(default dry-run, `--apply` untuk menulis)* | Sesi **Praktikum Pengganti** (Jumat `17:00–20:00` WIB) pada `Lab D` (FSM UNDIP) dengan akses untuk seluruh Asprak & Praktikan |
+| `seeder/seed-replacement-session.mjs` | `npm run seed:replacement` | `labs`, `sessions`, & `users` *(default dry-run, `--apply` untuk menulis)* | Sesi **Praktikum Pengganti** & **Praktikum Pengganti 2–6** (Jumat `17:00–20:00` WIB) pada `Lab D` (FSM UNDIP) dengan akses untuk seluruh Asprak & Praktikan |
 
 ## Flag CLI
 
