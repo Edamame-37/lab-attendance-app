@@ -23,23 +23,14 @@ import {
   orderBy,
   onSnapshot,
   serverTimestamp,
-  GeoPoint,
   Timestamp,
 } from 'firebase/firestore';
 import { auth, db } from '../config/firebase.js';
 import { getLabById } from './labService.js';
 import {
-  calculateDistanceMeters,
-  MAX_LOCATION_ACCURACY_METERS,
-  validateCoordinates,
-} from './locationService.js';
-import {
   buildScheduleTimestampFromDateAndTime,
-  createLateFineIfNeeded,
-  evaluateAttendanceLateness,
   formatDateToWibIso,
   isSessionScheduleExpired,
-  parseSessionScheduleBounds,
   toTimestampMillis,
 } from './fineService.js';
 import { dispatchRemotePushNotification } from './remotePushDispatch.js';
@@ -60,7 +51,7 @@ const inFlightAutoCloseSessionIds = new Set();
 /**
  * Memastikan sesi praktikum benar-benar berstatus terbuka untuk presensi.
  * Mensyaratkan status === 'open', statusSesi === 'DIBUKA', dan belum melewati batas jadwalSelesaiAt
- * agar selaras dengan validAttendanceCreate pada Firestore Security Rules.
+ * agar selaras dengan validasi backend presensi dan Firestore Security Rules.
  *
  * @param {Object|null|undefined} sessionData - Dokumen sesi praktikum
  * @param {Date|number} [nowVal=Date.now()] - Waktu acuan pemeriksaan jadwal
@@ -373,8 +364,8 @@ export const getSessionById = async (sessionId) => {
  */
 export const createSession = async (sessionData) => {
   try {
-    if (!sessionData.namaPraktikum || !sessionData.kelas || !sessionData.labId) {
-      throw new Error('Nama praktikum, kelas, dan laboratorium wajib diisi');
+    if (!sessionData.namaPraktikum || !sessionData.classId || !sessionData.kelas || !sessionData.labId) {
+      throw new Error('Nama praktikum, kelas resmi, dan laboratorium wajib diisi');
     }
     if (!auth.currentUser?.uid) {
       throw new Error('Sesi login asisten tidak tersedia');
@@ -438,6 +429,7 @@ export const createSession = async (sessionData) => {
       kodeMataKuliah: sessionData.kodeMataKuliah || selectedLab.courseCode || 'PPK-2026',
       namaPraktikum: sessionData.namaPraktikum.trim(),
       topikMateri: sessionData.topikMateri ? sessionData.topikMateri.trim() : 'Praktikum Umum',
+      classId: sessionData.classId,
       kelas: sessionData.kelas.trim(),
       labId: selectedLab.id,
       ruangLab: selectedLab.name,
@@ -1087,247 +1079,6 @@ export const submitAttendance = async ({ sessionId, deviceLocation }) => {
     return {
       success: false,
       message: error?.message || 'Presensi tidak dapat diproses oleh server.',
-    };
-  }
-};
-
-/**
- * @deprecated Jalur tulis langsung dipertahankan sementara untuk kompatibilitas
- * migrasi. Firestore Rules menolaknya; gunakan submitAttendance melalui backend.
- */
-export const submitAttendanceDirectLegacy = async ({
-  sessionId,
-  studentId,
-  studentName,
-  studentNim,
-  studentClass = '',
-  statusKehadiran = 'HADIR',
-  catatan = '',
-  deviceLocation,
-}) => {
-  try {
-    if (!sessionId || !studentId) {
-      throw new Error('Sesi ID dan Mahasiswa ID wajib disertakan');
-    }
-    if (!auth.currentUser || auth.currentUser.uid !== studentId) {
-      throw new Error('Identitas pengguna tidak sesuai dengan akun yang sedang login');
-    }
-    if (!deviceLocation) {
-      throw new Error('Lokasi perangkat wajib disertakan untuk presensi');
-    }
-
-    // 1. Validasi keberadaan & status sesi
-    const sessionSnap = await getDoc(doc(db, COLLECTIONS.SESSIONS, sessionId));
-    if (!sessionSnap.exists()) {
-      throw new Error('Sesi praktikum tidak ditemukan di sistem');
-    }
-    const sessionData = { id: sessionSnap.id, ...sessionSnap.data() };
-    const now = new Date();
-
-    // 1a. Jika jadwal sesi telah melewati jadwalSelesaiAt, tutup sesi otomatis & tolak presensi
-    if (isSessionScheduleExpired(sessionData, now)) {
-      void autoCloseExpiredSessionAndRecordAbsences(sessionData, {
-        isAsistenUser: false,
-        currentUserProfile: {
-          uid: studentId,
-          nama: studentName,
-          nomorInduk: studentNim,
-          kelas: studentClass || sessionData.kelas,
-        },
-      });
-      return {
-        success: false,
-        message:
-          'Presensi ditolak: Jadwal sesi praktikum telah selesai. Sesi ditutup otomatis dan status Anda dicatat TIDAK HADIR.',
-      };
-    }
-
-    // 1b. Validasi ketat status === 'open' && statusSesi === 'DIBUKA' agar selaras dengan Firestore Rules
-    const isSesiOpen = isSessionOpenForAttendance(sessionData, now);
-
-    if (!isSesiOpen) {
-      const isInconsistentStatus =
-        sessionData.status === 'open' || sessionData.statusSesi === 'DIBUKA';
-      return {
-        success: false,
-        message: isInconsistentStatus
-          ? 'Presensi ditolak: Status sesi tidak sinkron di server (status dan statusSesi harus sama-sama terbuka). Hubungi asisten untuk membuka ulang sesi.'
-          : 'Presensi ditolak: Sesi praktikum saat ini belum dibuka atau sudah ditutup oleh asisten.',
-      };
-    }
-
-    // Validasi keanggotaan praktikan (mendukung daftarPesertaIds lintas kelas acak & fallback kelas)
-    if (!isStudentEnrolledInSession(sessionData, studentId, studentClass)) {
-      const cleanStudentClass = String(studentClass || '').trim();
-      const cleanSessionClass = String(sessionData.kelas || '').trim();
-      return {
-        success: false,
-        message:
-          Array.isArray(sessionData.daftarPesertaIds) && sessionData.daftarPesertaIds.length > 0
-            ? `Presensi ditolak: Akun Anda tidak terdaftar sebagai peserta pada sesi ${sessionData.namaPraktikum || ''} kelas ${cleanSessionClass}.`
-            : `Presensi ditolak: Kelas akun Anda (${cleanStudentClass}) tidak sesuai dengan kelas sesi (${cleanSessionClass}).`,
-      };
-    }
-
-    if (!sessionData.labId) {
-      return {
-        success: false,
-        message: 'Presensi ditolak: Sesi belum dikaitkan dengan lokasi laboratorium.',
-      };
-    }
-
-    const labData = await getLabById(sessionData.labId);
-    if (!labData || labData.isActive === false || !labData.location) {
-      return {
-        success: false,
-        message: 'Presensi ditolak: Konfigurasi lokasi laboratorium tidak tersedia.',
-      };
-    }
-
-    const validatedLocation = validateCoordinates(
-      deviceLocation.latitude,
-      deviceLocation.longitude
-    );
-    const locationAccuracyMeters = Number(deviceLocation.accuracyMeters);
-    if (
-      !Number.isFinite(locationAccuracyMeters) ||
-      locationAccuracyMeters < 0 ||
-      locationAccuracyMeters > MAX_LOCATION_ACCURACY_METERS
-    ) {
-      return {
-        success: false,
-        message: `Presensi ditolak: Akurasi lokasi wajib maksimal ${MAX_LOCATION_ACCURACY_METERS} meter.`,
-      };
-    }
-    const capturedAt = Number(deviceLocation.capturedAt);
-    if (
-      !Number.isFinite(capturedAt) ||
-      Date.now() - capturedAt > 60_000 ||
-      capturedAt > Date.now() + 5_000
-    ) {
-      return {
-        success: false,
-        message: 'Presensi ditolak: Lokasi perangkat sudah kedaluwarsa.',
-      };
-    }
-
-    const distanceMeters = calculateDistanceMeters(validatedLocation, {
-      latitude: labData.location.latitude,
-      longitude: labData.location.longitude,
-    });
-    const labRadiusMeters = Number(labData.radiusMeters) || 50;
-    if (distanceMeters > labRadiusMeters) {
-      return {
-        success: false,
-        message: `Presensi ditolak: Jarak perangkat ${Math.round(distanceMeters)} meter, di luar radius ${labRadiusMeters} meter.`,
-      };
-    }
-
-    // 2. Validasi pencegahan presensi ganda (SRS-FT-03: tidak dapat presensi 2x pada sesi yang sama)
-    const alreadyAttended = await checkExistingAttendance(sessionId, studentId);
-    if (alreadyAttended) {
-      return {
-        success: false,
-        message: 'Presensi ditolak: Anda sudah melakukan presensi pada sesi ini. Presensi hanya diperbolehkan satu kali.',
-      };
-    }
-
-    // 3. Gunakan Deterministic Doc ID `${sessionId}_${studentId}` untuk proteksi idempotensi level basis data
-    const attendanceDocId = `${sessionId}_${studentId}`;
-    const attendanceDocRef = doc(db, COLLECTIONS.ATTENDANCES, attendanceDocId);
-
-    const jamStr = String(now.getHours()).padStart(2, '0');
-    const menitStr = String(now.getMinutes()).padStart(2, '0');
-    const detikStr = String(now.getSeconds()).padStart(2, '0');
-    const waktuPresensiStr = `${jamStr}:${menitStr}:${detikStr} WIB`;
-
-    // 4. Evaluasi toleransi keterlambatan berbasis JADWAL MULAI (+15 menit setelah jadwal dimulai)
-    // Prioritas: jadwalMulaiAt -> (tanggalPraktikum + jamMulai) -> waktuBuka -> now
-    const scheduleBounds = parseSessionScheduleBounds(sessionData, now);
-    const sessionStartTime = scheduleBounds.startMs != null ? new Date(scheduleBounds.startMs) : now;
-
-    const gracePeriodMinutes = Number(
-      sessionData.gracePeriodMinutes ?? labData.gracePeriodMinutes ?? 15
-    );
-    const nominalDenda = Number(
-      sessionData.lateFineAmount ?? labData.lateFineAmount ?? 10000
-    );
-
-    const lateness = evaluateAttendanceLateness({
-      attendanceTime: now,
-      sessionStartTime,
-      gracePeriodMinutes,
-    });
-
-    const payload = {
-      id: attendanceDocId,
-      sessionId,
-      namaPraktikum: sessionData.namaPraktikum || 'Praktikum',
-      topikMateri: sessionData.topikMateri || '',
-      studentId,
-      studentName: studentName || 'Praktikan',
-      studentNim: studentNim || '-',
-      studentClass: studentClass || sessionData.kelas || 'A',
-      statusKehadiran: statusKehadiran.toUpperCase(), // 'HADIR' (tidak pernah diubah oleh pembayaran denda)
-      isLate: lateness.isLate,
-      lateMinutes: lateness.lateMinutes,
-      attendancePunctuality: lateness.attendancePunctuality,
-      recordedBy: 'student',
-      catatan: catatan ? catatan.trim() : '',
-      timestamp: serverTimestamp(),
-      waktuPresensi: waktuPresensiStr,
-      tanggal: formatDateToWibIso(now),
-      labId: sessionData.labId,
-      location: new GeoPoint(validatedLocation.latitude, validatedLocation.longitude),
-      locationAccuracyMeters,
-      distanceMeters,
-      locationCapturedAt: Timestamp.fromMillis(capturedAt),
-    };
-
-    await setDoc(attendanceDocRef, payload);
-
-    // 5. Jika terlambat, buat tagihan denda idempoten pada koleksi fines (SRS-FT-21)
-    let fineResult = null;
-    if (lateness.isLate) {
-      fineResult = await createLateFineIfNeeded({
-        session: {
-          id: sessionId,
-          ...sessionData,
-          lateFineAmount: nominalDenda,
-          gracePeriodMinutes,
-        },
-        attendanceId: attendanceDocId,
-        student: {
-          studentId,
-          studentName: studentName || 'Praktikan',
-          studentNim: studentNim || '-',
-          studentClass: studentClass || sessionData.kelas || 'A',
-        },
-        latenessResult: lateness,
-      });
-    }
-
-    return {
-      success: true,
-      id: attendanceDocId,
-      message: lateness.isLate
-        ? `Presensi tercatat terlambat (+${lateness.lateMinutes} menit). Tagihan denda sebesar Rp ${nominalDenda.toLocaleString('id-ID')} telah dibuat.`
-        : 'Presensi Anda berhasil dicatat tepat waktu ke dalam Cloud Firestore!',
-      data: payload,
-      isLate: lateness.isLate,
-      lateMinutes: lateness.lateMinutes,
-      attendancePunctuality: lateness.attendancePunctuality,
-      fineCreated: fineResult?.created || false,
-      fineAmount: fineResult?.fine?.amount || (lateness.isLate ? nominalDenda : 0),
-    };
-  } catch (error) {
-    console.error('Error submitAttendance:', error);
-    const friendlyMessage = error?.code === 'permission-denied'
-      ? 'Akses ditolak (Missing or insufficient permissions). Pastikan akun Anda memiliki role "praktikan" aktif di Firestore, kelas akun sesuai kelas sesi, akurasi GPS <= 50 m, dan jam perangkat sinkron.'
-      : error.message || 'Gagal menyimpan presensi ke Firestore';
-    return {
-      success: false,
-      message: friendlyMessage,
     };
   }
 };
