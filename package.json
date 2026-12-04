@@ -84,7 +84,9 @@
     "seed:assign-practicums:prune": "node seeder/assign-random-practicums.mjs --prune-unassigned",
     "seed:assign-practicums:dry-run:prune": "node seeder/assign-random-practicums.mjs --dry-run --prune-unassigned",
     "seed:weekly-attendances": "node seeder/seed-weekly-attendances.mjs",
-    "seed:weekly-attendances:apply": "node seeder/seed-weekly-attendances.mjs --apply"
+    "seed:weekly-attendances:apply": "node seeder/seed-weekly-attendances.mjs --apply",
+    "seed:replacement": "node seeder/seed-replacement-session.mjs",
+    "seed:replacement:apply": "node seeder/seed-replacement-session.mjs --apply"
   },
   "overrides": {
     "@firebase/firestore": {
