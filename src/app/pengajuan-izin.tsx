@@ -10,13 +10,12 @@ export default function PengajuanIzinRoute(): React.JSX.Element {
     sessionName?: string;
   }>();
 
-  const session =
-    sessionId && sessionName
-      ? {
-          id: sessionId,
-          name: sessionName,
-        }
-      : undefined;
+  const session = sessionId
+    ? {
+        id: sessionId,
+        name: sessionName,
+      }
+    : undefined;
 
   // Adapter agar navigation.navigate milik screen lama tetap bisa digunakan melalui Expo Router.
   const navigation = {
