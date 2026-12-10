@@ -70,10 +70,9 @@ export default function AttendanceCheckScreen() {
   const selectedSession = useMemo(
     () =>
       visibleSessions.find((session) => session.id === selectedSessionId) ||
-      sessions.find((session) => session.id === selectedSessionId) ||
       visibleSessions[0] ||
       null,
-    [visibleSessions, sessions, selectedSessionId]
+    [visibleSessions, selectedSessionId]
   );
   const studentClass = String(userProfile?.kelas || '').trim();
   const sessionClass = String(selectedSession?.kelas || '').trim();
@@ -118,17 +117,22 @@ export default function AttendanceCheckScreen() {
         setSessions(availableSessions);
         setIsLoadingData(false);
         setError('');
-        const requestedExists = availableSessions.some(
+        const scopedSessions = filterSessionsForUser(availableSessions, {
+          role: 'praktikan',
+          uid: currentUid,
+          userClass: currentProfileClass,
+        });
+        const requestedExists = scopedSessions.some(
           (session) => session.id === requestedSessionId
         );
         // Prioritaskan sesi yang valid terbuka (status === 'open' && statusSesi === 'DIBUKA')
-        const firstOpenSession = availableSessions.find(
+        const firstOpenSession = scopedSessions.find(
           (session) => isSessionOpenForAttendance(session)
         );
         setSelectedSessionId((currentId) => {
           if (requestedExists) return requestedSessionId;
-          if (availableSessions.some((session) => session.id === currentId)) return currentId;
-          return firstOpenSession?.id || availableSessions[0]?.id || '';
+          if (scopedSessions.some((session) => session.id === currentId)) return currentId;
+          return firstOpenSession?.id || scopedSessions[0]?.id || '';
         });
       },
       (loadError) => {
@@ -141,7 +145,7 @@ export default function AttendanceCheckScreen() {
     return () => {
       unsubscribe();
     };
-  }, [requestedSessionId, currentUid]);
+  }, [requestedSessionId, currentUid, currentProfileClass]);
 
   // Ticker ringan (30 detik) & sinkronisasi auto-close sesi yang melewati jadwal selesai
   useEffect(() => {
@@ -230,7 +234,7 @@ export default function AttendanceCheckScreen() {
   }, [lab, selectedSessionKey]);
 
   const handleSubmitAttendance = async () => {
-    if (!selectedSession || !lab || !user?.uid || isSubmitting || isAlreadyAttended) return;
+    if (!selectedSession || !lab || !user?.uid || isSubmitting || isAlreadyAttended || isMarkedAbsent) return;
     if (!isSessionOpen) {
       setError('Presensi ditolak: Sesi praktikum saat ini belum dibuka atau sudah ditutup oleh asisten.');
       return;
@@ -250,11 +254,6 @@ export default function AttendanceCheckScreen() {
 
       const result = await submitAttendance({
         sessionId: selectedSession.id,
-        studentId: user.uid,
-        studentName: userProfile?.nama,
-        studentNim: userProfile?.nomorInduk,
-        studentClass: userProfile?.kelas || selectedSession.kelas,
-        statusKehadiran: 'HADIR',
         deviceLocation: freshLocationResult.currentLocation,
       });
 
@@ -279,7 +278,7 @@ export default function AttendanceCheckScreen() {
         recordedTime: result.data?.waktuPresensi || '',
       });
 
-      if (result.isLate) {
+      if (result.isLate && result.fineCreated !== false && !result.excused) {
         Alert.alert(
           'Presensi Tercatat (Terlambat)',
           `Presensi Anda tercatat terlambat (+${result.lateMinutes} menit).\n\nTagihan denda keterlambatan sebesar Rp ${Number(result.fineAmount || 10000).toLocaleString('id-ID')} telah dibuat secara otomatis.\n\nPerhatian: Pembayaran denda tidak mengubah status kehadiran Anda.`,
@@ -290,6 +289,12 @@ export default function AttendanceCheckScreen() {
               onPress: () => router.push('/tagihan-denda'),
             },
           ]
+        );
+      } else if (result.isLate) {
+        Alert.alert(
+          'Presensi Tercatat (Terlambat - Bebas Denda)',
+          result.message ||
+            `Presensi Anda tercatat terlambat (+${result.lateMinutes} menit), tetapi denda keterlambatan dibebaskan karena pengajuan izin Anda telah disetujui.`
         );
       } else {
         Alert.alert(
@@ -336,7 +341,7 @@ export default function AttendanceCheckScreen() {
 
       {isLoadingData ? (
         <ActivityIndicator color={tema.accent} style={styles.loading} />
-      ) : sessions.length === 0 ? (
+      ) : visibleSessions.length === 0 ? (
         <View style={[styles.emptyState, { backgroundColor: tema.surface, borderColor: tema.border }]}>
           <Ionicons name="calendar-outline" size={24} color={tema.textMuted} />
           <Text style={[styles.emptyTitle, { color: tema.textPrimary }]}>Belum ada sesi praktikum</Text>
