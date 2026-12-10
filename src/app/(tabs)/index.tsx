@@ -83,7 +83,8 @@ function Shortcut({ label, icon, onPress, primary = false, theme }: ShortcutProp
 export default function DashboardScreen(): React.JSX.Element {
   const router = useRouter();
   const { role, user, userProfile } = useAuth();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const isDark = modeTema === 'dark';
   const [sessions, setSessions] = useState<SessionDocument[]>([]);
   const [selectedSession, setSelectedSession] = useState<SessionDocument | null>(null);
   const [loading, setLoading] = useState(true);
@@ -193,7 +194,19 @@ export default function DashboardScreen(): React.JSX.Element {
       </View>
 
       {loading ? <ActivityIndicator color={tema.accent} style={styles.loading} /> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? (
+        <Text
+          style={[
+            styles.error,
+            {
+              color: isDark ? '#FCA5A5' : '#991B1B',
+              backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEE2E2',
+            },
+          ]}
+        >
+          {error}
+        </Text>
+      ) : null}
       {!loading && !error && sortedSessions.length === 0 ? (
         <EmptyState
           iconName="calendar-outline"
@@ -316,6 +329,22 @@ export default function DashboardScreen(): React.JSX.Element {
                       {selectedSession.hari || '-'}, {selectedSession.jamMulai || '-'}–{selectedSession.jamSelesai || '-'}
                     </Text>
                   </View>
+                  {selectedSession.tanggalPraktikum ? (
+                    <View style={styles.detailRow}>
+                      <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Tanggal</Text>
+                      <Text style={[styles.detailValue, { color: tema.textPrimary }]}>
+                        {selectedSession.tanggalPraktikum}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {selectedSession.pertemuanKe ? (
+                    <View style={styles.detailRow}>
+                      <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Pertemuan</Text>
+                      <Text style={[styles.detailValue, { color: tema.textPrimary }]}>
+                        Pertemuan {selectedSession.pertemuanKe}/{selectedSession.totalPertemuan || 12} ({selectedSession.pertemuanPerMinggu || 2}x/mgg)
+                      </Text>
+                    </View>
+                  ) : null}
                   <View style={styles.detailRow}>
                     <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Laboratorium</Text>
                     <Text style={[styles.detailValue, { color: tema.textPrimary }]}>
@@ -390,7 +419,7 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 15, fontWeight: '800' },
   sectionHint: { fontSize: 11, fontWeight: '600' },
   loading: { marginVertical: spacing.xl },
-  error: { color: '#991B1B', backgroundColor: '#FEE2E2', borderRadius: radius.md, padding: spacing.md, fontSize: 12 },
+  error: { borderRadius: radius.md, padding: spacing.md, fontSize: 12 },
   sessionCard: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: 8 },
   sessionHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   sessionTitleBlock: { flex: 1 },
