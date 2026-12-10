@@ -103,6 +103,48 @@ describe('session and laboratory connection', () => {
     expect(candidates.map((c) => c.studentId)).toEqual(['mhs-alpa', 'mhs-alpa-lab']);
   });
 
+  test('includes explicit daftarPesertaIds across classes while filtering lab-only members by class', () => {
+    const session = {
+      id: 'sesi-lintas-kelas',
+      kelas: 'A',
+      daftarPeserta: [
+        { uid: 'mhs-explicit-cross', nama: 'Eksplisit Kelas B', nomorInduk: '201', kelas: 'B' },
+      ],
+      daftarPesertaIds: ['mhs-explicit-cross', 'mhs-explicit-lab'],
+    };
+    const lab = {
+      id: 'lab-rpl',
+      studentMembers: [
+        { uid: 'mhs-explicit-lab', nama: 'Eksplisit Dari Lab', nomorInduk: '202', kelas: 'B' },
+        { uid: 'mhs-lab-cross', nama: 'Lab Bukan Peserta', nomorInduk: '203', kelas: 'B' },
+        { uid: 'mhs-lab-a', nama: 'Lab Kelas A', nomorInduk: '104', kelas: 'A' },
+      ],
+    };
+
+    const candidates = selectAbsentCandidatesForSession({ session, lab });
+
+    expect(candidates).toEqual([
+      {
+        studentId: 'mhs-explicit-cross',
+        studentName: 'Eksplisit Kelas B',
+        studentNim: '201',
+        studentClass: 'B',
+      },
+      {
+        studentId: 'mhs-explicit-lab',
+        studentName: 'Eksplisit Dari Lab',
+        studentNim: '202',
+        studentClass: 'B',
+      },
+      {
+        studentId: 'mhs-lab-a',
+        studentName: 'Lab Kelas A',
+        studentNim: '104',
+        studentClass: 'A',
+      },
+    ]);
+  });
+
   // Verifikasi validasi peserta lintas kelas acak via daftarPesertaIds dan fallback kelas
   test('validates student enrollment via daftarPesertaIds when present and falls back to kelas otherwise', () => {
     const enrolledSession = {
