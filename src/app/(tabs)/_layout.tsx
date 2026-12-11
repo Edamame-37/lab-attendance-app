@@ -6,16 +6,17 @@ import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 
 export default function TabLayout(): React.JSX.Element {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
   const { role } = useAuth();
   const insets = useSafeAreaInsets();
   const bottomSafeArea = Math.max(0, insets.bottom);
+  const activeTabColor = modeTema === 'dark' ? tema.accentText : tema.accent;
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: tema.accent,
+        tabBarActiveTintColor: activeTabColor,
         tabBarInactiveTintColor: tema.textMuted,
         tabBarHideOnKeyboard: true,
         tabBarStyle: {

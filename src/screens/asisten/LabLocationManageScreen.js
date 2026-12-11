@@ -31,7 +31,8 @@ const EMPTY_FORM = {
 
 export default function LabLocationManageScreen() {
   const router = useRouter();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const { role, user } = useAuth();
   const scrollRef = useRef(null);
   const [labs, setLabs] = useState([]);
@@ -295,9 +296,9 @@ export default function LabLocationManageScreen() {
             onChangeText={(value) => updateForm('totalPertemuan', value)}
           />
         </View>
-        <TouchableOpacity style={[styles.outlineButton, { borderColor: tema.accent }]} onPress={fillCurrentLocation} disabled={isLocating}>
-          {isLocating ? <ActivityIndicator color={tema.accent} /> : <Ionicons name="locate-outline" size={18} color={tema.accent} />}
-          <Text style={[styles.outlineButtonText, { color: tema.accent }]}>Gunakan Lokasi Perangkat</Text>
+        <TouchableOpacity style={[styles.outlineButton, { borderColor: accentFg }]} onPress={fillCurrentLocation} disabled={isLocating}>
+          {isLocating ? <ActivityIndicator color={accentFg} /> : <Ionicons name="locate-outline" size={18} color={accentFg} />}
+          <Text style={[styles.outlineButtonText, { color: accentFg }]}>Gunakan Lokasi Perangkat</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[styles.primaryButton, { backgroundColor: tema.accent }]} onPress={saveLab} disabled={isSaving}>
           {isSaving ? <ActivityIndicator color="#FFFFFF" /> : <Ionicons name="save-outline" size={18} color="#FFFFFF" />}
@@ -331,13 +332,13 @@ export default function LabLocationManageScreen() {
                     <Text style={[styles.labName, { color: tema.textPrimary }]}>{lab.name}</Text>
                     {isCurrentlyEditing ? (
                       <View style={{ backgroundColor: tema.accentSurface, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 }}>
-                        <Text style={{ fontSize: 9, fontWeight: '800', color: tema.accent }}>SEDANG DIUBAH</Text>
+                        <Text style={{ fontSize: 9, fontWeight: '800', color: accentFg }}>SEDANG DIUBAH</Text>
                       </View>
                     ) : null}
                   </View>
                   <Text style={[styles.labCode, { color: tema.textSecondary }]}>{lab.code} · {lab.courseCode || 'Tanpa mata kuliah'}</Text>
                 </View>
-                <Text style={[styles.stateBadge, { color: lab.isActive === false ? '#DC2626' : '#059669' }]}>
+                <Text style={[styles.stateBadge, { color: lab.isActive === false ? '#DC2626' : '#0E6B47' }]}>
                   {lab.isActive === false ? 'NONAKTIF' : 'AKTIF'}
                 </Text>
               </View>
@@ -348,7 +349,7 @@ export default function LabLocationManageScreen() {
               <Text style={[styles.policy, { color: tema.textSecondary }]}>
                 Radius {lab.radiusMeters} m · Toleransi {lab.gracePeriodMinutes} mnt · Denda Rp {Number(lab.lateFineAmount || 0).toLocaleString('id-ID')}
               </Text>
-              <Text style={[styles.policy, { color: tema.accent, fontWeight: '700' }]}>
+              <Text style={[styles.policy, { color: accentFg, fontWeight: '700' }]}>
                 Jadwal: {lab.pertemuanPerMinggu ?? 2} pertemuan/minggu · Total {lab.totalPertemuan ?? 12} pertemuan
               </Text>
               <View style={styles.memberSummary}>
@@ -360,19 +361,19 @@ export default function LabLocationManageScreen() {
                   style={[
                     styles.smallButton,
                     {
-                      borderColor: tema.accent,
+                      borderColor: accentFg,
                       backgroundColor: isCurrentlyEditing ? tema.accentSurface : 'transparent',
                     },
                   ]}
                   onPress={() => startEditing(lab)}
                 >
-                  <Ionicons name={isCurrentlyEditing ? 'pencil' : 'create-outline'} size={16} color={tema.accent} />
-                  <Text style={[styles.smallButtonText, { color: tema.accent }]}>
+                  <Ionicons name={isCurrentlyEditing ? 'pencil' : 'create-outline'} size={16} color={accentFg} />
+                  <Text style={[styles.smallButtonText, { color: accentFg }]}>
                     {isCurrentlyEditing ? 'Ubah Ulang' : 'Ubah'}
                   </Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={[styles.smallButton, { borderColor: lab.isActive === false ? '#059669' : '#DC2626' }]} onPress={() => toggleLabState(lab)}>
-                  <Text style={[styles.smallButtonText, { color: lab.isActive === false ? '#059669' : '#DC2626' }]}>
+                <TouchableOpacity style={[styles.smallButton, { borderColor: lab.isActive === false ? '#0E6B47' : '#DC2626' }]} onPress={() => toggleLabState(lab)}>
+                  <Text style={[styles.smallButtonText, { color: lab.isActive === false ? '#0E6B47' : '#DC2626' }]}>
                     {lab.isActive === false ? 'Aktifkan' : 'Nonaktifkan'}
                   </Text>
                 </TouchableOpacity>

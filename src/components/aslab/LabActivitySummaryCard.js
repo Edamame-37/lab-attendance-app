@@ -1,7 +1,7 @@
 /**
  * @file src/components/aslab/LabActivitySummaryCard.js
  * @description Komponen kartu ringkasan aktivitas laboratorium dan metrik KPI Aslab (SRS-FT-19).
- * Menggunakan tema dinamis (light/dark) dan Ionicons (bebas emoji).
+ * Menggunakan arsitektur Bento Grid (Light & Dark theme) dengan Ionicons bebas emoji.
  *
  * @author Aufaarel Nabiil Aryadh Mecca (feature/aslab-dashboard-fines)
  * @srs SRS-FT-19
@@ -11,9 +11,10 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../../context/AppContext';
+import { radius, spacing } from '../../theme';
 
 /**
- * Kartu KPI Ringkasan Utama (Total Lab & Total Mahasiswa)
+ * Kartu KPI Ringkasan Utama (Total Lab & Total Mahasiswa) - Split 2-Column Bento
  */
 export const KpiMetricsCard = ({
   totalLabs = 0,
@@ -21,40 +22,80 @@ export const KpiMetricsCard = ({
   totalStudents = 0,
   ongoingSessionsCount = 0,
 }) => {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const isDark = modeTema === 'dark';
+  const accentIconColor = isDark ? tema.accentText : '#0E6B47';
+  const iconTileBg = isDark ? tema.surfaceRaised : '#F3F4F6';
 
   return (
-    <View style={[styles.kpiContainer, { backgroundColor: tema.surface, borderColor: tema.border }]}>
+    <View style={styles.kpiWrapper}>
       <View style={styles.kpiRow}>
-        {/* Box 1: Total Lab */}
-        <View style={[styles.kpiBox, { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle }]}>
-          <View style={[styles.kpiIconBox, { backgroundColor: '#DBEAFE' }]}>
-            <Ionicons name="business" size={18} color="#2563EB" />
-          </View>
-          <View style={styles.kpiMeta}>
-            <Text style={[styles.kpiValue, { color: tema.textPrimary }]}>{totalLabs}</Text>
-            <Text style={[styles.kpiLabel, { color: tema.textSecondary }]}>
-              {activeLabsCount} Lab Aktif
+        {/* Tile 1: Total / Lab Aktif */}
+        <View
+          style={[
+            styles.kpiBentoTile,
+            tema.cardShadow,
+            { backgroundColor: tema.surface, borderColor: tema.border },
+          ]}
+        >
+          <View style={styles.kpiTileHeader}>
+            <Text style={[styles.kpiTileLabel, { color: tema.textSecondary }]}>
+              Lab Aktif
             </Text>
+            <View style={[styles.kpiIconBox, { backgroundColor: iconTileBg }]}>
+              <Ionicons name="business-outline" size={18} color={accentIconColor} />
+            </View>
           </View>
+          <Text style={[styles.kpiValue, { color: tema.textPrimary }]}>
+            {totalLabs}
+          </Text>
+          <Text style={[styles.kpiCaption, { color: tema.textSecondary }]}>
+            {activeLabsCount} aktif beroperasi
+          </Text>
         </View>
 
-        {/* Box 2: Total Mahasiswa */}
-        <View style={[styles.kpiBox, { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle }]}>
-          <View style={[styles.kpiIconBox, { backgroundColor: '#DCFCE7' }]}>
-            <Ionicons name="people" size={18} color="#16A34A" />
+        {/* Tile 2: Total Praktikan */}
+        <View
+          style={[
+            styles.kpiBentoTile,
+            tema.cardShadow,
+            { backgroundColor: tema.surface, borderColor: tema.border },
+          ]}
+        >
+          <View style={styles.kpiTileHeader}>
+            <Text style={[styles.kpiTileLabel, { color: tema.textSecondary }]}>
+              Praktikan
+            </Text>
+            <View style={[styles.kpiIconBox, { backgroundColor: iconTileBg }]}>
+              <Ionicons name="people-outline" size={18} color={accentIconColor} />
+            </View>
           </View>
-          <View style={styles.kpiMeta}>
-            <Text style={[styles.kpiValue, { color: tema.textPrimary }]}>{totalStudents}</Text>
-            <Text style={[styles.kpiLabel, { color: tema.textSecondary }]}>Praktikan</Text>
-          </View>
+          <Text style={[styles.kpiValue, { color: tema.textPrimary }]}>
+            {totalStudents}
+          </Text>
+          <Text style={[styles.kpiCaption, { color: tema.textSecondary }]}>
+            Terdaftar di lab
+          </Text>
         </View>
       </View>
 
       {ongoingSessionsCount > 0 && (
-        <View style={[styles.kpiHighlight, { backgroundColor: tema.accentSurface || '#ECFDF5', borderColor: tema.accent }]}>
-          <View style={[styles.liveDot, { backgroundColor: '#16A34A' }]} />
-          <Text style={[styles.kpiHighlightText, { color: tema.accentText }]}>
+        <View
+          style={[
+            styles.kpiHighlight,
+            {
+              backgroundColor: tema.accentSurface || '#E6F2ED',
+              borderColor: tema.accent,
+            },
+          ]}
+        >
+          <View style={[styles.liveDot, { backgroundColor: '#10B981' }]} />
+          <Text
+            style={[
+              styles.kpiHighlightText,
+              { color: isDark ? tema.accentText : '#0E6B47' },
+            ]}
+          >
             {ongoingSessionsCount} Praktikum sedang berlangsung saat ini
           </Text>
         </View>
@@ -67,27 +108,53 @@ export const KpiMetricsCard = ({
  * Kartu Status Kegiatan Per Laboratorium (SRS-FT-19 blok 2)
  */
 export const LabStatusCard = ({ lab, onPress }) => {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const isDark = modeTema === 'dark';
 
   const isLive = lab.statusKegiatan === 'BERLANGSUNG';
   const isScheduled = lab.statusKegiatan === 'TERJADWAL';
 
-  const badgeBg = isLive ? '#DCFCE7' : isScheduled ? '#FEF3C7' : '#F3F4F6';
-  const badgeColor = isLive ? '#16A34A' : isScheduled ? '#D97706' : '#6B7280';
-  const badgeIcon = isLive ? 'radio' : isScheduled ? 'calendar' : 'pause-circle';
+  const dotColor = isLive ? '#10B981' : isScheduled ? '#F59E0B' : tema.textMuted;
+  const badgeBg = isLive
+    ? tema.accentSurface
+    : isScheduled
+      ? isDark
+        ? 'rgba(245, 158, 11, 0.16)'
+        : '#FFFBEB'
+      : tema.surfaceRaised;
+  const badgeBorder = isLive
+    ? 'rgba(14, 107, 71, 0.25)'
+    : isScheduled
+      ? isDark
+        ? 'rgba(245, 158, 11, 0.35)'
+        : '#FDE68A'
+      : tema.borderSubtle;
+  const badgeTextColor = isLive
+    ? isDark
+      ? tema.accentText
+      : '#0E6B47'
+    : isScheduled
+      ? isDark
+        ? '#FBBF24'
+        : '#B45309'
+      : tema.textSecondary;
 
   return (
     <TouchableOpacity
-      activeOpacity={0.8}
+      activeOpacity={0.82}
       onPress={onPress}
-      style={[styles.labCard, { backgroundColor: tema.surface, borderColor: tema.border }]}
+      style={[
+        styles.labCard,
+        tema.cardShadow,
+        { backgroundColor: tema.surface, borderColor: tema.border },
+      ]}
     >
       <View style={styles.labCardHeader}>
         <View style={{ flex: 1 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={styles.labTitleRow}>
             <Text style={[styles.labName, { color: tema.textPrimary }]}>{lab.name}</Text>
-            <View style={[styles.codeBadge, { backgroundColor: tema.surfaceRaised }]}>
-              <Text style={[styles.codeText, { color: tema.textMuted }]}>{lab.code}</Text>
+            <View style={[styles.codeBadge, { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle }]}>
+              <Text style={[styles.codeText, { color: tema.textSecondary }]}>{lab.code}</Text>
             </View>
           </View>
           <Text style={[styles.courseText, { color: tema.textSecondary }]}>
@@ -95,9 +162,14 @@ export const LabStatusCard = ({ lab, onPress }) => {
           </Text>
         </View>
 
-        <View style={[styles.statusBadge, { backgroundColor: badgeBg }]}>
-          <Ionicons name={badgeIcon} size={12} color={badgeColor} />
-          <Text style={[styles.statusBadgeText, { color: badgeColor }]}>
+        <View
+          style={[
+            styles.statusPill,
+            { backgroundColor: badgeBg, borderColor: badgeBorder },
+          ]}
+        >
+          <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
+          <Text style={[styles.statusBadgeText, { color: badgeTextColor }]}>
             {lab.statusKegiatan}
           </Text>
         </View>
@@ -126,18 +198,23 @@ export const LabStatusCard = ({ lab, onPress }) => {
         </View>
         <View style={styles.detailItem}>
           <Ionicons name="card-outline" size={14} color={tema.textMuted} />
-          <Text style={[styles.detailText, { color: '#D97706' }]}>
+          <Text style={[styles.detailText, { color: isDark ? '#FBBF24' : '#B45309' }]}>
             Denda Rp {lab.lateFineAmount?.toLocaleString('id-ID')}
           </Text>
         </View>
       </View>
 
       {lab.currentSession && (
-        <View style={[styles.sessionHighlight, { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle }]}>
+        <View
+          style={[
+            styles.sessionHighlight,
+            { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle },
+          ]}
+        >
           <Ionicons
             name={isLive ? 'play-circle-outline' : 'time-outline'}
             size={16}
-            color={isLive ? '#16A34A' : '#D97706'}
+            color={isLive ? (isDark ? tema.accentText : '#0E6B47') : '#F59E0B'}
           />
           <View style={{ flex: 1 }}>
             <Text style={[styles.sessionHighlightTitle, { color: tema.textPrimary }]}>
@@ -154,16 +231,47 @@ export const LabStatusCard = ({ lab, onPress }) => {
 };
 
 /**
- * Kartu Ringkasan Keuangan Denda (SRS-FT-19 blok 5)
+ * Kartu Ringkasan Keuangan Denda (SRS-FT-19 blok 5) - Fintech/Logistics Bento
  */
 export const FineFinanceSummaryCard = ({ summary, period = 'hari' }) => {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const isDark = modeTema === 'dark';
 
   const periodLabel =
     period === 'hari' ? 'Hari Ini' : period === 'minggu' ? '7 Hari Terakhir' : 'Bulan Ini';
 
+  const columns = [
+    {
+      key: 'paid',
+      label: 'Lunas',
+      amount: summary.totalCollectedAmount,
+      countLabel: `${summary.paidCount} transaksi`,
+      dotColor: '#10B981',
+    },
+    {
+      key: 'pending',
+      label: 'Pending',
+      amount: summary.totalPendingAmount,
+      countLabel: `${summary.pendingCount} tagihan`,
+      dotColor: '#F59E0B',
+    },
+    {
+      key: 'failed',
+      label: 'Gagal',
+      amount: summary.totalFailedAmount,
+      countLabel: `${summary.failedCount} tagihan`,
+      dotColor: '#EF4444',
+    },
+  ];
+
   return (
-    <View style={[styles.financeCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
+    <View
+      style={[
+        styles.financeCard,
+        tema.cardShadow,
+        { backgroundColor: tema.surface, borderColor: tema.border },
+      ]}
+    >
       <View style={styles.financeHeader}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.financeTitle, { color: tema.textPrimary }]}>
@@ -173,95 +281,93 @@ export const FineFinanceSummaryCard = ({ summary, period = 'hari' }) => {
             Periode: {periodLabel} ({summary.totalFinesCount} Tagihan)
           </Text>
         </View>
-        <View style={[styles.financeIconCircle, { backgroundColor: '#FEF3C7' }]}>
-          <Ionicons name="wallet-outline" size={18} color="#D97706" />
+        <View
+          style={[
+            styles.financeIconBox,
+            { backgroundColor: isDark ? tema.surfaceRaised : '#F3F4F6' },
+          ]}
+        >
+          <Ionicons
+            name="wallet-outline"
+            size={18}
+            color={isDark ? tema.accentText : '#0E6B47'}
+          />
         </View>
       </View>
 
       <View style={styles.financeStatsRow}>
-        {/* Terkumpul / Lunas */}
-        <View style={[styles.financeBox, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Ionicons name="checkmark-circle" size={14} color="#16A34A" />
-            <Text style={[styles.financeBoxLabel, { color: '#16A34A' }]}>Lunas</Text>
+        {columns.map((col) => (
+          <View
+            key={col.key}
+            style={[
+              styles.financeBox,
+              {
+                backgroundColor: tema.surfaceRaised,
+                borderColor: tema.borderSubtle,
+              },
+            ]}
+          >
+            <View style={styles.financeDotRow}>
+              <View style={[styles.statusDot, { backgroundColor: col.dotColor }]} />
+              <Text style={[styles.financeBoxLabel, { color: tema.textSecondary }]}>
+                {col.label}
+              </Text>
+            </View>
+            <Text
+              style={[styles.financeBoxAmount, { color: tema.textPrimary }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              Rp {col.amount.toLocaleString('id-ID')}
+            </Text>
+            <Text style={[styles.financeBoxCount, { color: tema.textSecondary }]}>
+              {col.countLabel}
+            </Text>
           </View>
-          <Text style={[styles.financeBoxAmount, { color: '#15803D' }]}>
-            Rp {summary.totalCollectedAmount.toLocaleString('id-ID')}
-          </Text>
-          <Text style={[styles.financeBoxCount, { color: '#16A34A' }]}>
-            {summary.paidCount} transaksi
-          </Text>
-        </View>
-
-        {/* Menunggu Pembayaran */}
-        <View style={[styles.financeBox, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Ionicons name="time" size={14} color="#D97706" />
-            <Text style={[styles.financeBoxLabel, { color: '#D97706' }]}>Pending</Text>
-          </View>
-          <Text style={[styles.financeBoxAmount, { color: '#B45309' }]}>
-            Rp {summary.totalPendingAmount.toLocaleString('id-ID')}
-          </Text>
-          <Text style={[styles.financeBoxCount, { color: '#D97706' }]}>
-            {summary.pendingCount} tagihan
-          </Text>
-        </View>
-
-        {/* Gagal / Kedaluwarsa */}
-        <View style={[styles.financeBox, { backgroundColor: '#FEE2E2', borderColor: '#FECACA' }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Ionicons name="close-circle" size={14} color="#DC2626" />
-            <Text style={[styles.financeBoxLabel, { color: '#DC2626' }]}>Gagal</Text>
-          </View>
-          <Text style={[styles.financeBoxAmount, { color: '#991B1B' }]}>
-            Rp {summary.totalFailedAmount.toLocaleString('id-ID')}
-          </Text>
-          <Text style={[styles.financeBoxCount, { color: '#DC2626' }]}>
-            {summary.failedCount} tagihan
-          </Text>
-        </View>
+        ))}
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  kpiContainer: {
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-    gap: 10,
-    marginBottom: 14,
+  kpiWrapper: {
+    gap: spacing.md,
   },
   kpiRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: spacing.md,
   },
-  kpiBox: {
+  kpiBentoTile: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+  },
+  kpiTileHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  kpiTileLabel: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   kpiIconBox: {
     width: 36,
     height: 36,
-    borderRadius: 8,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  kpiMeta: {
-    flex: 1,
-  },
   kpiValue: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 24,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    marginTop: 8,
   },
-  kpiLabel: {
-    fontSize: 11,
+  kpiCaption: {
+    fontSize: 12,
     marginTop: 2,
   },
   kpiHighlight: {
@@ -269,14 +375,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+    borderRadius: radius.lg,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
   },
   liveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 7,
+    height: 7,
+    borderRadius: radius.full,
   },
   kpiHighlightText: {
     fontSize: 12,
@@ -284,10 +390,9 @@ const styles = StyleSheet.create({
   },
   labCard: {
     borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    gap: 10,
-    marginBottom: 10,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.md,
   },
   labCardHeader: {
     flexDirection: 'row',
@@ -295,14 +400,21 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 8,
   },
+  labTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
   labName: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
   },
   codeBadge: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   codeText: {
     fontSize: 10,
@@ -312,17 +424,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 3,
   },
-  statusBadge: {
+  statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
+    gap: 6,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radius.full,
   },
   statusBadgeText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: 0.3,
   },
   labDivider: {
@@ -336,11 +454,11 @@ const styles = StyleSheet.create({
   detailItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     minWidth: '45%',
   },
   detailText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
   },
   sessionHighlight: {
@@ -348,66 +466,71 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderRadius: 8,
-    padding: 8,
-    marginTop: 2,
+    borderRadius: radius.lg,
+    padding: spacing.md,
   },
   sessionHighlightTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
   sessionHighlightMeta: {
-    fontSize: 10,
-    marginTop: 1,
+    fontSize: 11,
+    marginTop: 2,
   },
   financeCard: {
     borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    gap: 12,
-    marginBottom: 14,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.md,
   },
   financeHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
   },
   financeTitle: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
   },
   financeSub: {
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
-  financeIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  financeIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   financeStatsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   financeBox: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 8,
-    gap: 3,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+  },
+  financeDotRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   financeBoxLabel: {
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '600',
   },
   financeBoxAmount: {
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    marginTop: 8,
   },
   financeBoxCount: {
-    fontSize: 9,
-    fontWeight: '500',
+    fontSize: 11,
+    marginTop: 2,
   },
 });

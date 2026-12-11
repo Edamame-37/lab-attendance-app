@@ -19,6 +19,8 @@ export default function ProfileScreen(): React.JSX.Element {
   const router = useRouter();
   const { userProfile, user, role, availableRoles, setActiveRole, logout } = useAuth();
   const { tema, modeTema, setModeTema } = useApp();
+  const isDark = modeTema === 'dark';
+  const accentFg = isDark ? tema.accentText : tema.accent;
   const [notifStatus, setNotifStatus] = useState<string>('undetermined');
   const [pushTokenReady, setPushTokenReady] = useState<boolean>(false);
   const [notifBusy, setNotifBusy] = useState<boolean>(false);
@@ -128,12 +130,15 @@ export default function ProfileScreen(): React.JSX.Element {
           <Text style={[styles.avatarText, { color: tema.accentText }]}>{initials}</Text>
         </View>
         <Text style={[styles.name, { color: tema.textPrimary }]}>{userProfile?.nama || user?.displayName || 'Pengguna'}</Text>
-        <Text style={[styles.identifier, { color: tema.accent }]}>{userProfile?.nomorInduk || '-'}</Text>
+        <Text style={[styles.identifier, { color: accentFg }]}>{userProfile?.nomorInduk || '-'}</Text>
         <Text style={[styles.meta, { color: tema.textSecondary }]}>{user?.email || userProfile?.email || '-'}</Text>
         <Text style={[styles.meta, { color: tema.textSecondary }]}>
           {role === 'aslab' ? 'Asisten Laboratorium (Aslab)' : role === 'asisten' ? 'Asisten Praktikum (Asprak)' : `Praktikan${userProfile?.kelas ? ` · ${userProfile.kelas}` : ''}`}
         </Text>
-        <Text style={[styles.accountStatus, { color: '#059669' }]}>AKUN AKTIF</Text>
+        <View style={[styles.statusBadgePill, { backgroundColor: tema.accentSurface }]}>
+          <View style={styles.statusDot} />
+          <Text style={[styles.accountStatus, { color: accentFg }]}>AKUN AKTIF</Text>
+        </View>
       </View>
 
       {availableRoles.length > 1 ? (
@@ -150,11 +155,11 @@ export default function ProfileScreen(): React.JSX.Element {
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
                 >
-                  <Ionicons name={availableRole === 'aslab' ? 'shield-checkmark-outline' : availableRole === 'asisten' ? 'clipboard-outline' : 'school-outline'} size={20} color={tema.accent}/>
+                  <Ionicons name={availableRole === 'aslab' ? 'shield-checkmark-outline' : availableRole === 'asisten' ? 'clipboard-outline' : 'school-outline'} size={20} color={accentFg}/>
                   <Text style={[styles.rowText, { color: tema.textPrimary }]}>
                     {availableRole === 'aslab' ? 'Asisten Laboratorium (Aslab)' : availableRole === 'asisten' ? 'Asisten Praktikum (Asprak)' : 'Praktikan'}
                   </Text>
-                  {selected ? <Ionicons name="checkmark-circle" size={20} color={tema.accent} /> : null}
+                  {selected ? <Ionicons name="checkmark-circle" size={20} color={accentFg} /> : null}
                 </TouchableOpacity>
               );
             })}
@@ -173,7 +178,7 @@ export default function ProfileScreen(): React.JSX.Element {
               onPress={() => router.push('/tagihan-denda')}
               accessibilityRole="button"
             >
-              <Ionicons name="receipt-outline" size={20} color={tema.accent} />
+              <Ionicons name="receipt-outline" size={20} color={accentFg} />
               <Text style={[styles.rowText, { color: tema.textPrimary }]}>
                 Tagihan Denda
               </Text>
@@ -185,7 +190,7 @@ export default function ProfileScreen(): React.JSX.Element {
               onPress={() => router.push('/riwayat-pembayaran')}
               accessibilityRole="button"
             >
-              <Ionicons name="time-outline" size={20} color={tema.accent} />
+              <Ionicons name="time-outline" size={20} color={accentFg} />
               <Text style={[styles.rowText, { color: tema.textPrimary }]}>
                 Riwayat Pembayaran
               </Text>
@@ -203,13 +208,13 @@ export default function ProfileScreen(): React.JSX.Element {
             <Ionicons
               name={notifStatus === 'granted' ? 'notifications' : 'notifications-off-outline'}
               size={20}
-              color={notifStatus === 'granted' ? '#059669' : '#D97706'}
+              color={notifStatus === 'granted' ? (isDark ? tema.accentText : '#0E6B47') : '#D97706'}
             />
             <Text style={[styles.rowText, { color: tema.textPrimary }]}>Status Notifikasi</Text>
             <Text
               style={[
                 styles.statusBadgeText,
-                { color: notifStatus === 'granted' ? '#059669' : '#D97706' },
+                { color: notifStatus === 'granted' ? (isDark ? tema.accentText : '#0E6B47') : '#D97706' },
               ]}
             >
               {notificationStatusLabel}
@@ -221,7 +226,7 @@ export default function ProfileScreen(): React.JSX.Element {
               <Ionicons
                 name={pushTokenReady ? 'cloud-done-outline' : 'cloud-offline-outline'}
                 size={20}
-                color={pushTokenReady ? '#059669' : tema.textMuted}
+                color={pushTokenReady ? (isDark ? tema.accentText : '#0E6B47') : tema.textMuted}
               />
               <Text style={[styles.rowText, { color: tema.textPrimary }]}>
                 Push Background / Terminated
@@ -229,7 +234,7 @@ export default function ProfileScreen(): React.JSX.Element {
               <Text
                 style={[
                   styles.statusBadgeText,
-                  { color: pushTokenReady ? '#059669' : tema.textMuted },
+                  { color: pushTokenReady ? (isDark ? tema.accentText : '#0E6B47') : tema.textMuted },
                 ]}
               >
                 {pushTokenReady ? 'Terdaftar' : 'Perlu APK FCM'}
@@ -244,8 +249,8 @@ export default function ProfileScreen(): React.JSX.Element {
               disabled={notifBusy}
               accessibilityRole="button"
             >
-              <Ionicons name="shield-checkmark-outline" size={20} color={tema.accent} />
-              <Text style={[styles.rowText, { color: tema.accent }]}>
+              <Ionicons name="shield-checkmark-outline" size={20} color={accentFg} />
+              <Text style={[styles.rowText, { color: accentFg }]}>
                 {notifStatus === 'blocked' ? 'Buka Pengaturan Perangkat' : 'Aktifkan Notifikasi'}
               </Text>
               <Ionicons name="chevron-forward" size={18} color={tema.textSecondary} />
@@ -259,7 +264,7 @@ export default function ProfileScreen(): React.JSX.Element {
               disabled={notifBusy}
               accessibilityRole="button"
             >
-              <Ionicons name="paper-plane-outline" size={20} color={tema.accent} />
+              <Ionicons name="paper-plane-outline" size={20} color={accentFg} />
               <Text style={[styles.rowText, { color: tema.textPrimary }]}>
                 Kirim Notifikasi Uji
               </Text>
@@ -273,7 +278,7 @@ export default function ProfileScreen(): React.JSX.Element {
         <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>Pengaturan</Text>
         <View style={[styles.card, { backgroundColor: tema.surface, borderColor: tema.border }]}>
           <View style={styles.settingRow}>
-            <Ionicons name={modeTema === 'dark' ? 'moon-outline' : 'sunny-outline'} size={20} color={tema.accent} />
+            <Ionicons name={modeTema === 'dark' ? 'moon-outline' : 'sunny-outline'} size={20} color={accentFg} />
             <Text style={[styles.rowText, { color: tema.textPrimary }]}>Mode Gelap</Text>
             <Switch value={modeTema === 'dark'} onValueChange={(enabled) => setModeTema(enabled ? 'dark' : 'light')} />
           </View>
@@ -296,10 +301,12 @@ const styles = StyleSheet.create({
   name: { fontSize: 18, fontWeight: '800', textAlign: 'center' },
   identifier: { fontSize: 13, fontWeight: '700', marginTop: 4 },
   meta: { fontSize: 12, marginTop: 3, textAlign: 'center' },
-  accountStatus: { fontSize: 10, fontWeight: '800', marginTop: spacing.sm },
+  statusBadgePill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.full, marginTop: spacing.sm },
+  statusDot: { width: 7, height: 7, borderRadius: radius.full, backgroundColor: '#10B981' },
+  accountStatus: { fontSize: 10, fontWeight: '800' },
   section: { gap: spacing.sm },
-  sectionTitle: { fontSize: 14, fontWeight: '800' },
-  card: { borderWidth: 1, borderRadius: radius.lg, overflow: 'hidden' },
+  sectionTitle: { fontSize: 15, fontWeight: '700' },
+  card: { borderWidth: 1, borderRadius: radius.xl, overflow: 'hidden' },
   roleRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
   settingRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, gap: spacing.md },
   rowText: { flex: 1, fontSize: 13, fontWeight: '600' },
