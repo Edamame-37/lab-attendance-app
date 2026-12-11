@@ -21,6 +21,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { BrandLogo } from '../../components/common/BrandLogo';
+import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 
 /**
@@ -30,6 +32,8 @@ import { useAuth } from '../../context/AuthContext';
  */
 const RegisterScreen = ({ onNavigateToLogin }) => {
   const { register } = useAuth();
+  const { tema, modeTema, toggleModeTema } = useApp();
+  const isDark = modeTema === 'dark';
 
   // State data formulir pendaftaran
   const [nama, setNama] = useState('');
@@ -108,7 +112,7 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
   return (
     <SafeAreaView
       edges={['top', 'right', 'bottom', 'left']}
-      style={styles.safeArea}
+      style={[styles.safeArea, { backgroundColor: tema.canvas }]}
     >
       {/* Gunakan behavior="padding" lintas platform agar form registrasi tidak terhalang keyboard Android/iOS */}
       <KeyboardAvoidingView
@@ -120,26 +124,69 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
         >
+          {/* Switcher Tema Terang / Gelap */}
+          <View style={styles.themeBar}>
+            <TouchableOpacity
+              onPress={toggleModeTema}
+              style={[
+                styles.themeToggleBtn,
+                { backgroundColor: tema.surface, borderColor: tema.border },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={isDark ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
+            >
+              <Ionicons
+                name={isDark ? 'sunny-outline' : 'moon-outline'}
+                size={15}
+                color={isDark ? tema.accentText : tema.accent}
+              />
+              <Text style={[styles.themeToggleText, { color: tema.textSecondary }]}>
+                {isDark ? 'Tema Gelap' : 'Tema Terang'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
           {/* Header Visual */}
           <View style={styles.headerContainer}>
             <TouchableOpacity
               onPress={onNavigateToLogin}
-              style={styles.backButton}
+              style={[styles.backButton, { backgroundColor: tema.surface, borderColor: tema.border }]}
               disabled={loading}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Ionicons name="arrow-back" size={24} color="#18181B" />
+              <Ionicons name="arrow-back" size={22} color={tema.textPrimary} />
             </TouchableOpacity>
             <View style={styles.headerTitles}>
-              <Text style={styles.appTitle}>Daftar Akun Baru</Text>
-              <Text style={styles.appSubtitle}>
+              <Text style={[styles.appTitle, { color: tema.textPrimary }]}>Daftar Akun Baru</Text>
+              <Text style={[styles.appSubtitle, { color: tema.textSecondary }]}>
                 Lengkapi identitas untuk mendaftar sebagai peserta praktikum
               </Text>
+            </View>
+            <View
+              style={[
+                styles.logoBadge,
+                {
+                  backgroundColor: isDark ? '#0B3B2B' : '#FFFFFF',
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : tema.border,
+                },
+              ]}
+            >
+              <BrandLogo
+                size={32}
+                mode={modeTema}
+                accessibilityLabel="Logo VERVE Presensi Praktikum"
+              />
             </View>
           </View>
 
           {/* Kotak Formulir */}
-          <View style={styles.cardContainer}>
+          <View
+            style={[
+              styles.cardContainer,
+              { backgroundColor: tema.surface, borderColor: tema.border },
+              tema.cardShadow,
+            ]}
+          >
             {/* Banner Error */}
             {errorMessage ? (
               <View style={styles.errorBanner}>
@@ -150,18 +197,18 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
 
             {/* Input Nama Lengkap */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Nama Lengkap</Text>
-              <View style={styles.inputWrapper}>
+              <Text style={[styles.inputLabel, { color: tema.textPrimary }]}>Nama Lengkap</Text>
+              <View style={[styles.inputWrapper, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
                 <Ionicons
                   name="person-outline"
                   size={20}
-                  color="#71717A"
+                  color={tema.textMuted}
                   style={styles.inputIcon}
                 />
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, { color: tema.textPrimary }]}
                   placeholder="Nama Lengkap Anda"
-                  placeholderTextColor="#A1A1AA"
+                  placeholderTextColor={tema.textMuted}
                   value={nama}
                   onChangeText={(text) => {
                     setNama(text);
@@ -175,22 +222,22 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
 
             {/* Input NIM / NIP */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>
+              <Text style={[styles.inputLabel, { color: tema.textPrimary }]}>
                 {role === 'praktikan' ? 'Nomor Induk Mahasiswa (NIM)' : 'NIP / ID Asisten'}
               </Text>
-              <View style={styles.inputWrapper}>
+              <View style={[styles.inputWrapper, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
                 <Ionicons
                   name="card-outline"
                   size={20}
-                  color="#71717A"
+                  color={tema.textMuted}
                   style={styles.inputIcon}
                 />
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, { color: tema.textPrimary }]}
                   placeholder={
                     role === 'praktikan' ? 'contoh: 21120121140001' : 'contoh: AST-001'
                   }
-                  placeholderTextColor="#A1A1AA"
+                  placeholderTextColor={tema.textMuted}
                   value={nomorInduk}
                   onChangeText={(text) => {
                     setNomorInduk(text);
@@ -205,46 +252,57 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
             {/* Input Pilihan Kelas (Khusus Praktikan) */}
             {role === 'praktikan' && (
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Kelas Praktikum</Text>
+                <Text style={[styles.inputLabel, { color: tema.textPrimary }]}>Kelas Praktikum</Text>
                 <View style={styles.classChipsWrapper}>
-                  {['A', 'B', 'C', 'D'].map((kelasItem) => (
-                    <TouchableOpacity
-                      key={kelasItem}
-                      style={[
-                        styles.classChip,
-                        kelas === kelasItem && styles.classChipActive,
-                      ]}
-                      onPress={() => setKelas(kelasItem)}
-                      disabled={loading}
-                    >
-                      <Text
+                  {['A', 'B', 'C', 'D'].map((kelasItem) => {
+                    const active = kelas === kelasItem;
+                    return (
+                      <TouchableOpacity
+                        key={kelasItem}
                         style={[
-                          styles.classChipText,
-                          kelas === kelasItem && styles.classChipTextActive,
+                          styles.classChip,
+                          { backgroundColor: tema.surfaceRaised, borderColor: tema.border },
+                          active && {
+                            backgroundColor: tema.accentSurface,
+                            borderColor: tema.accent,
+                          },
                         ]}
+                        onPress={() => setKelas(kelasItem)}
+                        disabled={loading}
                       >
-                        Kelas {kelasItem}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                        <Text
+                          style={[
+                            styles.classChipText,
+                            { color: tema.textSecondary },
+                            active && {
+                              color: isDark ? tema.accentText : tema.accent,
+                              fontWeight: '700',
+                            },
+                          ]}
+                        >
+                          Kelas {kelasItem}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               </View>
             )}
 
             {/* Input Email */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Alamat Email</Text>
-              <View style={styles.inputWrapper}>
+              <Text style={[styles.inputLabel, { color: tema.textPrimary }]}>Alamat Email</Text>
+              <View style={[styles.inputWrapper, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
                 <Ionicons
                   name="mail-outline"
                   size={20}
-                  color="#71717A"
+                  color={tema.textMuted}
                   style={styles.inputIcon}
                 />
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, { color: tema.textPrimary }]}
                   placeholder="contoh: nama@students.undip.ac.id"
-                  placeholderTextColor="#A1A1AA"
+                  placeholderTextColor={tema.textMuted}
                   value={email}
                   onChangeText={(text) => {
                     setEmail(text);
@@ -260,18 +318,18 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
 
             {/* Input Password */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Kata Sandi (Min. 6 Karakter)</Text>
-              <View style={styles.inputWrapper}>
+              <Text style={[styles.inputLabel, { color: tema.textPrimary }]}>Kata Sandi (Min. 6 Karakter)</Text>
+              <View style={[styles.inputWrapper, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
                 <Ionicons
                   name="lock-closed-outline"
                   size={20}
-                  color="#71717A"
+                  color={tema.textMuted}
                   style={styles.inputIcon}
                 />
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, { color: tema.textPrimary }]}
                   placeholder="Buat kata sandi akun"
-                  placeholderTextColor="#A1A1AA"
+                  placeholderTextColor={tema.textMuted}
                   value={password}
                   onChangeText={(text) => {
                     setPassword(text);
@@ -289,7 +347,7 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
                   <Ionicons
                     name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                     size={20}
-                    color="#71717A"
+                    color={tema.textMuted}
                   />
                 </TouchableOpacity>
               </View>
@@ -297,18 +355,18 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
 
             {/* Input Konfirmasi Password */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Konfirmasi Kata Sandi</Text>
-              <View style={styles.inputWrapper}>
+              <Text style={[styles.inputLabel, { color: tema.textPrimary }]}>Konfirmasi Kata Sandi</Text>
+              <View style={[styles.inputWrapper, { backgroundColor: tema.surfaceRaised, borderColor: tema.border }]}>
                 <Ionicons
                   name="shield-outline"
                   size={20}
-                  color="#71717A"
+                  color={tema.textMuted}
                   style={styles.inputIcon}
                 />
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, { color: tema.textPrimary }]}
                   placeholder="Ulangi kata sandi"
-                  placeholderTextColor="#A1A1AA"
+                  placeholderTextColor={tema.textMuted}
                   value={confirmPassword}
                   onChangeText={(text) => {
                     setConfirmPassword(text);
@@ -326,7 +384,7 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
                   <Ionicons
                     name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'}
                     size={20}
-                    color="#71717A"
+                    color={tema.textMuted}
                   />
                 </TouchableOpacity>
               </View>
@@ -334,7 +392,7 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
 
             {/* Tombol Aksi Daftar */}
             <TouchableOpacity
-              style={[styles.primaryButton, loading && styles.buttonDisabled]}
+              style={[styles.primaryButton, { backgroundColor: tema.accent }, loading && styles.buttonDisabled]}
               onPress={handleRegister}
               disabled={loading}
               activeOpacity={0.8}
@@ -352,13 +410,15 @@ const RegisterScreen = ({ onNavigateToLogin }) => {
 
           {/* Footer Navigasi kembali ke Login */}
           <View style={styles.footerContainer}>
-            <Text style={styles.footerText}>Sudah memiliki akun praktikum?</Text>
+            <Text style={[styles.footerText, { color: tema.textSecondary }]}>Sudah memiliki akun praktikum?</Text>
             <TouchableOpacity
               onPress={onNavigateToLogin}
               disabled={loading}
               style={styles.loginLink}
             >
-              <Text style={styles.loginLinkText}>Masuk di sini</Text>
+              <Text style={[styles.loginLinkText, { color: isDark ? tema.accentText : tema.accent }]}>
+                Masuk di sini
+              </Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -377,8 +437,26 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+  },
+  themeBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 12,
+  },
+  themeToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  themeToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   headerContainer: {
     flexDirection: 'row',
@@ -389,38 +467,35 @@ const styles = StyleSheet.create({
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E4E4E7',
     justifyContent: 'center',
     alignItems: 'center',
   },
   headerTitles: {
     flex: 1,
   },
+  logoBadge: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   appTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: '#18181B',
     letterSpacing: -0.5,
   },
   appSubtitle: {
     fontSize: 13,
-    color: '#52525B',
     marginTop: 2,
   },
   cardContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 24,
+    borderRadius: 20,
+    padding: 20,
     borderWidth: 1,
-    borderColor: '#E4E4E7',
-    shadowColor: '#18181B',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -466,8 +541,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   roleOptionActive: {
-    backgroundColor: '#047857',
-    shadowColor: '#047857',
+    backgroundColor: '#0E6B47',
+    shadowColor: '#0E6B47',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 4,
@@ -496,8 +571,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   classChipActive: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#047857',
+    backgroundColor: '#E6F2ED',
+    borderColor: '#0E6B47',
   },
   classChipText: {
     fontSize: 13,
@@ -505,7 +580,7 @@ const styles = StyleSheet.create({
     color: '#52525B',
   },
   classChipTextActive: {
-    color: '#047857',
+    color: '#0E6B47',
     fontWeight: '700',
   },
   inputWrapper: {
@@ -531,7 +606,7 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   primaryButton: {
-    backgroundColor: '#047857',
+    backgroundColor: '#0E6B47',
     borderRadius: 12,
     height: 50,
     justifyContent: 'center',
@@ -568,7 +643,7 @@ const styles = StyleSheet.create({
   loginLinkText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#047857',
+    color: '#0E6B47',
   },
 });
 

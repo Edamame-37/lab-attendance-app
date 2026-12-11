@@ -119,14 +119,14 @@ export const LeaveReviewScreen = () => {
 
     const statusColor =
       item.status === 'approved'
-        ? tema.statusHadir || '#059669'
+        ? tema.statusHadir || '#0E6B47'
         : item.status === 'rejected'
           ? '#DC2626'
           : tema.statusSakit || '#D97706';
 
     const statusBackground =
       item.status === 'approved'
-        ? tema.statusHadirSurface || '#ECFDF5'
+        ? tema.statusHadirSurface || '#E6F2ED'
         : item.status === 'rejected'
           ? 'rgba(220, 38, 38, 0.12)'
           : tema.statusSakitSurface || '#FFFBEB';

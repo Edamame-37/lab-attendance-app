@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useRouter, type Href } from 'expo-router';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { BadgeStatus } from '@/components/common/BadgeStatus';
@@ -54,41 +55,84 @@ type ShortcutProps = {
   label: string;
   icon: React.ComponentProps<typeof Ionicons>['name'];
   onPress: () => void;
-  primary?: boolean;
+  active?: boolean;
+  isDark: boolean;
   theme: any;
 };
 
-function Shortcut({ label, icon, onPress, primary = false, theme }: ShortcutProps): React.JSX.Element {
+function Shortcut({ label, icon, onPress, active = false, isDark, theme }: ShortcutProps): React.JSX.Element {
   return (
-    <TouchableOpacity
-      style={[
-        styles.shortcut,
-        {
-          backgroundColor: primary ? theme.accent : theme.surface,
-          borderColor: primary ? theme.accent : theme.border,
-        },
-      ]}
+    <Pressable
+      style={({ pressed }) => {
+        const highlighted = pressed || active;
+        return [
+          styles.shortcut,
+          theme.cardShadow,
+          {
+            backgroundColor: highlighted ? '#0E6B47' : theme.surface,
+            borderColor: highlighted ? '#0E6B47' : theme.border,
+          },
+        ];
+      }}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Ionicons name={icon} size={21} color={primary ? '#FFFFFF' : theme.accent} />
-      <Text style={[styles.shortcutText, { color: primary ? '#FFFFFF' : theme.textPrimary }]}>
-        {label}
-      </Text>
-    </TouchableOpacity>
+      {({ pressed }) => {
+        const highlighted = pressed || active;
+        const iconContainerBg = highlighted
+          ? 'rgba(255, 255, 255, 0.18)'
+          : isDark
+            ? theme.surfaceRaised
+            : '#F3F4F6';
+        const iconColor = highlighted
+          ? '#FFFFFF'
+          : isDark
+            ? theme.accentText
+            : '#0E6B47';
+
+        return (
+          <>
+            <View style={styles.shortcutTopRow}>
+              <View style={[styles.shortcutIconBox, { backgroundColor: iconContainerBg }]}>
+                <Ionicons name={icon} size={19} color={iconColor} />
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={15}
+                color={highlighted ? 'rgba(255, 255, 255, 0.85)' : theme.textMuted}
+              />
+            </View>
+            <Text
+              style={[styles.shortcutText, { color: highlighted ? '#FFFFFF' : theme.textPrimary }]}
+              numberOfLines={2}
+            >
+              {label}
+            </Text>
+          </>
+        );
+      }}
+    </Pressable>
   );
 }
 
 export default function DashboardScreen(): React.JSX.Element {
   const router = useRouter();
   const { role, user, userProfile } = useAuth();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const isDark = modeTema === 'dark';
   const [sessions, setSessions] = useState<SessionDocument[]>([]);
   const [selectedSession, setSelectedSession] = useState<SessionDocument | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [activeShortcut, setActiveShortcut] = useState<{ role: string; key: string } | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  useFocusEffect(
+    useCallback(() => {
+      setActiveShortcut(null);
+    }, []),
+  );
 
   useEffect(() => subscribeToSessions(
     (items: SessionDocument[]) => {
@@ -148,6 +192,15 @@ export default function DashboardScreen(): React.JSX.Element {
     router.push({ pathname: '/presensi-lokasi', params: sessionId ? { sessionId } : {} });
   };
 
+  const activeRoleKey = role || '';
+  const isShortcutActive = (key: string): boolean =>
+    activeShortcut?.role === activeRoleKey && activeShortcut?.key === key;
+
+  const handleShortcutPress = (key: string, action: () => void): void => {
+    setActiveShortcut({ role: activeRoleKey, key });
+    action();
+  };
+
   const selectedStatus = resolveSessionStatus(selectedSession, nowTick);
 
   return (
@@ -162,27 +215,124 @@ export default function DashboardScreen(): React.JSX.Element {
       <View style={styles.shortcutGrid}>
         {role === 'aslab' ? (
           <>
-            <Shortcut theme={tema} label="Dashboard Lab" icon="grid-outline" onPress={() => router.push('/dashboard-aslab')} primary />
-            <Shortcut theme={tema} label="Kelola Lab" icon="business-outline" onPress={() => router.push('/lokasi-lab')} />
-            <Shortcut theme={tema} label="Kelola Kelas" icon="school-outline" onPress={() => router.push('/kelas' as Href)} />
-            <Shortcut theme={tema} label="Bulk Insert" icon="cloud-upload-outline" onPress={() => router.push('/bulk-insert')} />
-            <Shortcut theme={tema} label="Transfer Lab" icon="swap-horizontal-outline" onPress={() => router.push('/transfer-lab')} />
-            <Shortcut theme={tema} label="Peta Lab" icon="map-outline" onPress={() => router.push('/peta-lab')} />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Dashboard Lab"
+              icon="grid-outline"
+              active={isShortcutActive('dashboard-aslab')}
+              onPress={() => handleShortcutPress('dashboard-aslab', () => router.push('/dashboard-aslab'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Kelola Lab"
+              icon="business-outline"
+              active={isShortcutActive('lokasi-lab')}
+              onPress={() => handleShortcutPress('lokasi-lab', () => router.push('/lokasi-lab'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Bulk Insert"
+              icon="cloud-upload-outline"
+              active={isShortcutActive('bulk-insert')}
+              onPress={() => handleShortcutPress('bulk-insert', () => router.push('/bulk-insert'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Transfer Lab"
+              icon="swap-horizontal-outline"
+              active={isShortcutActive('transfer-lab')}
+              onPress={() => handleShortcutPress('transfer-lab', () => router.push('/transfer-lab'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Peta Lab"
+              icon="map-outline"
+              active={isShortcutActive('peta-lab')}
+              onPress={() => handleShortcutPress('peta-lab', () => router.push('/peta-lab'))}
+            />
           </>
         ) : role === 'asisten' ? (
           <>
-            <Shortcut theme={tema} label="Kelola Sesi" icon="calendar-outline" onPress={() => router.push('/sesi')} primary />
-            <Shortcut theme={tema} label="Review Izin" icon="document-text-outline" onPress={() => router.push('/review-izin')} />
-            <Shortcut theme={tema} label="Peta Lab" icon="map-outline" onPress={() => router.push('/peta-lab')} />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Kelola Sesi"
+              icon="calendar-outline"
+              active={isShortcutActive('sesi')}
+              onPress={() => handleShortcutPress('sesi', () => router.push('/sesi'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Review Izin"
+              icon="document-text-outline"
+              active={isShortcutActive('review-izin')}
+              onPress={() => handleShortcutPress('review-izin', () => router.push('/review-izin'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Peta Lab"
+              icon="map-outline"
+              active={isShortcutActive('peta-lab')}
+              onPress={() => handleShortcutPress('peta-lab', () => router.push('/peta-lab'))}
+            />
           </>
         ) : (
           <>
-            <Shortcut theme={tema} label="Presensi Lokasi" icon="locate-outline" onPress={() => openAttendance()} primary />
-            <Shortcut theme={tema} label="Ajukan Izin" icon="document-text-outline" onPress={() => router.push('/pengajuan-izin')} />
-            <Shortcut theme={tema} label="Status Izin" icon="time-outline" onPress={() => router.push('/status-izin')} />
-            <Shortcut theme={tema} label="Peta Lab" icon="map-outline" onPress={() => router.push('/peta-lab')} />
-            <Shortcut theme={tema} label="Tagihan Denda" icon="receipt-outline" onPress={() => router.push('/tagihan-denda')} />
-            <Shortcut theme={tema} label="Riwayat Pembayaran" icon="wallet-outline" onPress={() => router.push('/riwayat-pembayaran')} />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Presensi Lokasi"
+              icon="locate-outline"
+              active={isShortcutActive('presensi-lokasi')}
+              onPress={() => handleShortcutPress('presensi-lokasi', () => openAttendance())}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Ajukan Izin"
+              icon="document-text-outline"
+              active={isShortcutActive('pengajuan-izin')}
+              onPress={() => handleShortcutPress('pengajuan-izin', () => router.push('/pengajuan-izin'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Status Izin"
+              icon="time-outline"
+              active={isShortcutActive('status-izin')}
+              onPress={() => handleShortcutPress('status-izin', () => router.push('/status-izin'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Peta Lab"
+              icon="map-outline"
+              active={isShortcutActive('peta-lab')}
+              onPress={() => handleShortcutPress('peta-lab', () => router.push('/peta-lab'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Tagihan Denda"
+              icon="receipt-outline"
+              active={isShortcutActive('tagihan-denda')}
+              onPress={() => handleShortcutPress('tagihan-denda', () => router.push('/tagihan-denda'))}
+            />
+            <Shortcut
+              theme={tema}
+              isDark={isDark}
+              label="Riwayat Pembayaran"
+              icon="wallet-outline"
+              active={isShortcutActive('riwayat-pembayaran')}
+              onPress={() => handleShortcutPress('riwayat-pembayaran', () => router.push('/riwayat-pembayaran'))}
+            />
           </>
         )}
       </View>
@@ -212,9 +362,10 @@ export default function DashboardScreen(): React.JSX.Element {
             key={session.id}
             style={[
               styles.sessionCard,
+              tema.cardShadow,
               {
                 backgroundColor: tema.surface,
-                borderColor: isOpen ? tema.accent : tema.border,
+                borderColor: isOpen ? '#0E6B47' : tema.border,
               },
             ]}
             onPress={() => setSelectedSession(session)}
@@ -224,7 +375,14 @@ export default function DashboardScreen(): React.JSX.Element {
             <View style={styles.sessionHeader}>
               <View style={styles.sessionTitleBlock}>
                 {session.kodeMataKuliah ? (
-                  <Text style={[styles.sessionCode, { color: tema.accent }]}>{session.kodeMataKuliah}</Text>
+                  <Text
+                    style={[
+                      styles.sessionCode,
+                      { color: isDark ? tema.accentText : '#0E6B47' },
+                    ]}
+                  >
+                    {session.kodeMataKuliah}
+                  </Text>
                 ) : null}
                 <Text style={[styles.sessionName, { color: tema.textPrimary }]}>
                   {session.namaPraktikum || 'Praktikum'}
@@ -236,9 +394,14 @@ export default function DashboardScreen(): React.JSX.Element {
               <BadgeStatus status={sessionStatus} size="sm" />
             </View>
 
-            <View style={styles.metaGroup}>
+            <View
+              style={[
+                styles.metaGroup,
+                { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle },
+              ]}
+            >
               <View style={styles.metaRow}>
-                <Ionicons name="time-outline" size={13} color={tema.textMuted} />
+                <Ionicons name="time-outline" size={14} color={tema.textMuted} />
                 <Text style={[styles.meta, { color: tema.textSecondary }]}>
                   {session.kelas || '-'} · {session.hari || '-'} · {session.jamMulai || '-'}–{session.jamSelesai || '-'}
                   {session.pertemuanKe
@@ -247,14 +410,14 @@ export default function DashboardScreen(): React.JSX.Element {
                 </Text>
               </View>
               <View style={styles.metaRow}>
-                <Ionicons name="location-outline" size={13} color={hasLab ? tema.textMuted : '#DC2626'} />
+                <Ionicons name="location-outline" size={14} color={hasLab ? tema.textMuted : '#DC2626'} />
                 <Text style={[styles.meta, { color: hasLab ? tema.textSecondary : '#DC2626' }]}>
                   {hasLab ? session.ruangLab || 'Laboratorium terhubung' : 'Laboratorium belum dikonfigurasi'}
                 </Text>
               </View>
               {session.namaAsisten ? (
                 <View style={styles.metaRow}>
-                  <Ionicons name="person-outline" size={13} color={tema.textMuted} />
+                  <Ionicons name="person-outline" size={14} color={tema.textMuted} />
                   <Text style={[styles.meta, { color: tema.textSecondary }]}>
                     Asisten: {session.namaAsisten}
                   </Text>
@@ -381,25 +544,36 @@ export default function DashboardScreen(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 20, fontWeight: '800' },
-  subtitle: { fontSize: 12, lineHeight: 18, marginTop: 3 },
-  shortcutGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  shortcut: { width: '48%', minHeight: 86, borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, justifyContent: 'space-between' },
-  shortcutText: { fontSize: 13, fontWeight: '700' },
-  sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.sm },
-  sectionTitle: { fontSize: 15, fontWeight: '800' },
-  sectionHint: { fontSize: 11, fontWeight: '600' },
+  title: { fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  subtitle: { fontSize: 13, lineHeight: 18, marginTop: 3 },
+  shortcutGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  shortcut: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    minHeight: 102,
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  shortcutTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  shortcutIconBox: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  shortcutText: { fontSize: 14, fontWeight: '700' },
+  sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.xs },
+  sectionTitle: { fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
+  sectionHint: { fontSize: 12, fontWeight: '600' },
   loading: { marginVertical: spacing.xl },
   error: { color: '#991B1B', backgroundColor: '#FEE2E2', borderRadius: radius.md, padding: spacing.md, fontSize: 12 },
-  sessionCard: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: 8 },
+  sessionCard: { borderWidth: 1, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md },
   sessionHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   sessionTitleBlock: { flex: 1 },
-  sessionCode: { fontSize: 10, fontWeight: '800', letterSpacing: 0.4, marginBottom: 2 },
-  sessionName: { fontSize: 14, fontWeight: '800' },
-  sessionTopic: { fontSize: 12, marginTop: 2 },
-  metaGroup: { gap: 4 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  meta: { fontSize: 11, lineHeight: 17, flex: 1 },
+  sessionCode: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5, marginBottom: 3, textTransform: 'uppercase' },
+  sessionName: { fontSize: 16, fontWeight: '700' },
+  sessionTopic: { fontSize: 13, marginTop: 2 },
+  metaGroup: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: 6 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  meta: { fontSize: 12, lineHeight: 17, flex: 1 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)', justifyContent: 'center', padding: spacing.lg },
   modalCard: { borderWidth: 1, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

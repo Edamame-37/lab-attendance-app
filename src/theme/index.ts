@@ -2,9 +2,9 @@
  * @file src/theme/index.ts
  * @description Sistem token tema dan palet warna ganda untuk aplikasi Presensi Praktikum.
  *
- * Menerapkan spesifikasi desain yang telah disetujui:
- * - Light Mode: Opsi 3 (Warm Academic Stone) dengan aksen Pinus Akademis (#047857)
- * - Dark Mode:  Opsi 2 (Elevated Obsidian Dark) dengan aksen Indigo Modern (#6366F1)
+ * Menerapkan spesifikasi desain VERVE Bento Dashboard (Dual Theme):
+ * - Light Mode: Cool Off-White (#F4F6F5) dengan permukaan putih (#FFFFFF) & aksen Hijau (#0E6B47)
+ * - Dark Mode:  Elevated Obsidian Dark (#090D16) dengan aksen Hijau (#0E6B47) & kontras tinggi
  */
 
 export type ModeTema = 'light' | 'dark';
@@ -68,46 +68,46 @@ export interface ThemeColors {
  * Memberikan kesan hangat, tenang, dan bernuansa akademis profesional.
  */
 export const lightTheme: ThemeColors = {
-  canvas: '#F4F4F5',
+  canvas: '#F4F6F5',
   surface: '#FFFFFF',
-  surfaceRaised: '#FAFAFA',
-  border: '#E4E4E7',
-  borderSubtle: '#F4F4F5',
+  surfaceRaised: '#F9FAFB',
+  border: '#E5E7EB',
+  borderSubtle: '#F3F4F6',
 
-  textPrimary: '#18181B',
-  textSecondary: '#52525B',
-  textMuted: '#71717A',
+  textPrimary: '#111827',
+  textSecondary: '#6B7280',
+  textMuted: '#6B7280',
 
-  accent: '#047857', // Pine Emerald Green
-  accentSurface: '#ECFDF5',
-  accentText: '#065F46',
+  accent: '#0E6B47', // Brand Primary Green
+  accentSurface: '#E6F2ED',
+  accentText: '#0E6B47',
 
   tabBar: '#FFFFFF',
-  tabBarBorder: '#E4E4E7',
-  tabMuted: '#71717A',
+  tabBarBorder: '#E5E7EB',
+  tabMuted: '#6B7280',
 
-  statusHadir: '#059669',
-  statusHadirSurface: '#ECFDF5',
-  statusHadirBg: '#ECFDF5',
-  statusHadirBorder: 'rgba(5, 150, 105, 0.25)',
+  statusHadir: '#0E6B47',
+  statusHadirSurface: '#E6F2ED',
+  statusHadirBg: '#E6F2ED',
+  statusHadirBorder: 'rgba(14, 107, 71, 0.25)',
   statusIzin: '#4F46E5',
   statusIzinSurface: '#EEF2FF',
   statusSakit: '#D97706',
   statusSakitSurface: '#FFFBEB',
-  statusBelum: '#71717A',
+  statusBelum: '#6B7280',
 
   cardShadow: {
-    shadowColor: '#18181B',
+    shadowColor: '#111827',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
-    shadowRadius: 6,
+    shadowRadius: 8,
     elevation: 2,
   },
 };
 
 /**
- * Palet Dark Mode: Opsi 2 (Elevated Obsidian Dark)
- * Memberikan kontras tinggi yang elegan tanpa silau, dengan aksen visual tajam.
+ * Palet Dark Mode: Elevated Obsidian Bento Dark
+ * Memberikan kontras tinggi yang elegan tanpa silau dengan identitas VERVE (#0E6B47 + putih).
  */
 export const darkTheme: ThemeColors = {
   canvas: '#090D16',
@@ -120,22 +120,22 @@ export const darkTheme: ThemeColors = {
   textSecondary: '#94A3B8',
   textMuted: '#64748B',
 
-  accent: '#6366F1', // Indigo Accent
-  accentSurface: 'rgba(99, 102, 241, 0.14)',
-  accentText: '#A5B4FC',
+  accent: '#0E6B47', // Brand Primary Green
+  accentSurface: 'rgba(14, 107, 71, 0.24)',
+  accentText: '#E6F2ED',
 
   tabBar: '#0D1322',
   tabBarBorder: '#1F2937',
   tabMuted: '#64748B',
 
-  statusHadir: '#10B981',
-  statusHadirSurface: 'rgba(16, 185, 129, 0.12)',
-  statusHadirBg: 'rgba(16, 185, 129, 0.12)',
-  statusHadirBorder: 'rgba(16, 185, 129, 0.25)',
+  statusHadir: '#0E6B47',
+  statusHadirSurface: '#E6F2ED',
+  statusHadirBg: '#E6F2ED',
+  statusHadirBorder: 'rgba(14, 107, 71, 0.4)',
   statusIzin: '#818CF8',
-  statusIzinSurface: 'rgba(129, 140, 248, 0.12)',
+  statusIzinSurface: 'rgba(129, 140, 248, 0.14)',
   statusSakit: '#FBBF24',
-  statusSakitSurface: 'rgba(251, 191, 36, 0.12)',
+  statusSakitSurface: 'rgba(251, 191, 36, 0.14)',
   statusBelum: '#64748B',
 
   cardShadow: {
@@ -148,7 +148,7 @@ export const darkTheme: ThemeColors = {
 };
 
 /**
- * Skala Spacing Universal (Kelipatan 4px/8px matematis)
+ * Skala Spacing Universal (Kelipatan 4px/8px matematis, Bento gutter 16px & gap 12px)
  */
 export const spacing = {
   xs: 4,
@@ -156,7 +156,7 @@ export const spacing = {
   md: 12,
   base: 14,
   lg: 16,
-  gutter: 18,
+  gutter: 16,
   xl: 20,
   xxl: 24,
   section: 28,
@@ -164,12 +164,12 @@ export const spacing = {
 } as const;
 
 /**
- * Skala Radius Universal
+ * Skala Radius Universal (Selaras spesifikasi VERVE Bento: Outer 20px, Inner 14px, Control 12px, Pill 9999)
  */
 export const radius = {
-  sm: 6,
-  md: 10,
+  sm: 8,
+  md: 12,
   lg: 14,
-  xl: 18,
+  xl: 20,
   full: 9999,
 } as const;

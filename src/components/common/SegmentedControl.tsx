@@ -40,7 +40,7 @@ export function SegmentedControl<T extends string>({
       style={[
         styles.track,
         {
-          backgroundColor: tema.surfaceRaised,
+          backgroundColor: modeTema === 'dark' ? tema.surfaceRaised : '#ECEFEF',
           borderColor: tema.border,
         },
       ]}
@@ -52,7 +52,7 @@ export function SegmentedControl<T extends string>({
         const activeContainerStyle = isActive
           ? modeTema === 'dark'
             ? {
-                backgroundColor: tema.surfaceRaised,
+                backgroundColor: tema.surface,
                 borderColor: tema.accent,
                 borderWidth: 1,
               }
@@ -81,7 +81,7 @@ export function SegmentedControl<T extends string>({
 
         const iconColor = isActive
           ? modeTema === 'dark'
-            ? tema.accent
+            ? tema.accentText
             : tema.accent
           : tema.textMuted;
 
@@ -123,10 +123,10 @@ export function SegmentedControl<T extends string>({
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    padding: 3,
-    gap: 3,
+    padding: 4,
+    gap: 4,
   },
   segmentButton: {
     flex: 1,
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 9,
     paddingHorizontal: 6,
-    borderRadius: 8,
+    borderRadius: 10,
     minHeight: 40,
   },
   icon: {

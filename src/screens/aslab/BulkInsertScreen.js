@@ -52,7 +52,8 @@ const INITIAL_STATES = {
 
 export default function BulkInsertScreen() {
   const router = useRouter();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const { user } = useAuth();
   const [activeType, setActiveType] = useState('labs');
   const [typeStates, setTypeStates] = useState(INITIAL_STATES);
@@ -254,7 +255,7 @@ export default function BulkInsertScreen() {
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
               >
-                <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={18} color={selected ? tema.accent : tema.textMuted} />
+                <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={18} color={selected ? accentFg : tema.textMuted} />
                 <View style={styles.labOptionText}>
                   <Text style={[styles.labOptionName, { color: tema.textPrimary }]}>{lab.name}</Text>
                   <Text style={[styles.helperText, { color: tema.textSecondary }]}>{lab.code} · {lab.courseCode || 'Tanpa mata kuliah'}</Text>
@@ -316,7 +317,7 @@ export default function BulkInsertScreen() {
           <Text style={[styles.cardTitle, { color: tema.textPrimary }]}>Proses CSV</Text>
           <View style={styles.actionRow}>
             <TouchableOpacity
-              style={[styles.secondaryButton, { borderColor: tema.accent }]}
+              style={[styles.secondaryButton, { borderColor: accentFg }]}
               onPress={async () => {
                 try {
                   await downloadBulkTemplate(activeType);
@@ -325,8 +326,8 @@ export default function BulkInsertScreen() {
                 }
               }}
             >
-              <Ionicons name="download-outline" size={17} color={tema.accent} />
-              <Text style={[styles.secondaryButtonText, { color: tema.accent }]}>Template CSV</Text>
+              <Ionicons name="download-outline" size={17} color={accentFg} />
+              <Text style={[styles.secondaryButtonText, { color: accentFg }]}>Template CSV</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.secondaryButton, { borderColor: tema.border }]}
@@ -347,9 +348,9 @@ export default function BulkInsertScreen() {
             autoCapitalize="none"
             autoCorrect={false}
           />
-          <TouchableOpacity style={[styles.secondaryButton, styles.fullButton, { borderColor: tema.accent }]} onPress={processCsv}>
-            <Ionicons name="list-outline" size={17} color={tema.accent} />
-            <Text style={[styles.secondaryButtonText, { color: tema.accent }]}>Proses ke daftar review</Text>
+          <TouchableOpacity style={[styles.secondaryButton, styles.fullButton, { borderColor: accentFg }]} onPress={processCsv}>
+            <Ionicons name="list-outline" size={17} color={accentFg} />
+            <Text style={[styles.secondaryButtonText, { color: accentFg }]}>Proses ke daftar review</Text>
           </TouchableOpacity>
 
           <BulkStagingList
