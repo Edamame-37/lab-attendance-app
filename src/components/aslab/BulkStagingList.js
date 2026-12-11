@@ -13,7 +13,8 @@ export default function BulkStagingList({
   onRemoveRow,
   onAddEmptyRow,
 }) {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const fields = BULK_FIELD_CONFIG[type] || [];
   const summary = useMemo(() => ({
     accepted: rows.filter((row) => row.status === 'accepted').length,
@@ -52,7 +53,7 @@ export default function BulkStagingList({
                   {
                     backgroundColor: tema.surface,
                     borderColor: accepted
-                      ? row.isValid ? '#16A34A' : '#D97706'
+                      ? row.isValid ? '#0E6B47' : '#D97706'
                       : tema.border,
                     opacity: accepted ? 1 : 0.62,
                   },
@@ -61,19 +62,19 @@ export default function BulkStagingList({
                 <View style={styles.rowHeader}>
                   <View style={styles.rowTitleBlock}>
                     <Text style={[styles.rowTitle, { color: tema.textPrimary }]}>Baris {index + 1}</Text>
-                    <Text style={[styles.rowStatus, { color: accepted ? row.isValid ? '#15803D' : '#B45309' : tema.textMuted }]}>
+                    <Text style={[styles.rowStatus, { color: accepted ? row.isValid ? '#0E6B47' : '#B45309' : tema.textMuted }]}>
                       {accepted ? row.isValid ? 'VALID' : 'PERLU DILENGKAPI' : 'DITOLAK'}
                     </Text>
                   </View>
                   <TouchableOpacity
-                    style={[styles.statusButton, { backgroundColor: accepted ? '#DCFCE7' : '#FEE2E2' }]}
+                    style={[styles.statusButton, { backgroundColor: accepted ? '#E6F2ED' : '#FEE2E2' }]}
                     onPress={() => onToggleStatus(row.rowId)}
                     accessibilityRole="switch"
                     accessibilityState={{ checked: accepted }}
                     accessibilityLabel={`Status baris ${index + 1}`}
                   >
-                    <Ionicons name={accepted ? 'checkmark-circle' : 'close-circle'} size={17} color={accepted ? '#15803D' : '#B91C1C'} />
-                    <Text style={[styles.statusButtonText, { color: accepted ? '#15803D' : '#B91C1C' }]}>
+                    <Ionicons name={accepted ? 'checkmark-circle' : 'close-circle'} size={17} color={accepted ? '#0E6B47' : '#B91C1C'} />
+                    <Text style={[styles.statusButtonText, { color: accepted ? '#0E6B47' : '#B91C1C' }]}>
                       {accepted ? 'Accept' : 'Deny'}
                     </Text>
                   </TouchableOpacity>
@@ -128,12 +129,12 @@ export default function BulkStagingList({
       )}
 
       <TouchableOpacity
-        style={[styles.addButton, { borderColor: tema.accent }]}
+        style={[styles.addButton, { borderColor: accentFg }]}
         onPress={onAddEmptyRow}
         accessibilityRole="button"
       >
-        <Ionicons name="add-circle-outline" size={18} color={tema.accent} />
-        <Text style={[styles.addButtonText, { color: tema.accent }]}>Tambah baris kosong</Text>
+        <Ionicons name="add-circle-outline" size={18} color={accentFg} />
+        <Text style={[styles.addButtonText, { color: accentFg }]}>Tambah baris kosong</Text>
       </TouchableOpacity>
     </View>
   );

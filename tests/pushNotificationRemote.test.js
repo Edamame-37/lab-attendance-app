@@ -4,21 +4,30 @@
  * dan pembentuk ID dokumen token perangkat (src/services/notificationService.js).
  */
 
+jest.mock('expo', () => ({
+  isRunningInExpoGo: jest.fn(() => false),
+}));
+
 jest.mock('expo-notifications', () => ({
   AndroidImportance: { HIGH: 6 },
   setNotificationHandler: jest.fn(),
-  setNotificationChannelAsync: jest.fn(),
-  getPermissionsAsync: jest.fn(),
-  requestPermissionsAsync: jest.fn(),
+  setNotificationChannelAsync: jest.fn().mockResolvedValue(undefined),
+  getPermissionsAsync: jest.fn().mockResolvedValue({ granted: true, status: 'granted', canAskAgain: true }),
+  requestPermissionsAsync: jest.fn().mockResolvedValue({ granted: true, status: 'granted', canAskAgain: true }),
+  getExpoPushTokenAsync: jest.fn().mockResolvedValue({ data: 'ExponentPushToken[mock-token]' }),
   scheduleNotificationAsync: jest.fn(),
   addNotificationReceivedListener: jest.fn(),
   addNotificationResponseReceivedListener: jest.fn(),
+  addPushTokenListener: jest.fn(() => ({ remove: jest.fn() })),
   getLastNotificationResponseAsync: jest.fn(),
   setBadgeCountAsync: jest.fn(),
 }));
 
 jest.mock('expo-device', () => ({ isDevice: true, modelName: 'Pixel' }));
-jest.mock('expo-constants', () => ({ expoConfig: { extra: { eas: { projectId: 'test-id' } } } }));
+jest.mock('expo-constants', () => ({
+  appOwnership: null,
+  expoConfig: { extra: { eas: { projectId: 'test-id' } } },
+}));
 jest.mock('../src/services/backendApi', () => ({
   backendRequest: jest.fn(),
 }));
@@ -29,9 +38,16 @@ const {
   buildExpoPushMessages,
   sendExpoPushMessages,
 } = require('../backend/src/pushClient');
+const { Platform } = require('react-native');
+const { isRunningInExpoGo } = require('expo');
+const Notifications = require('expo-notifications');
+const Constants = require('expo-constants');
 const {
+  addPushTokenChangeListener,
   buildPushTokenDocId,
   buildUserPushTokenDocumentPath,
+  isAndroidExpoGoRuntime,
+  registerForPushNotifications,
 } = require('../src/services/notificationService');
 const { backendRequest } = require('../src/services/backendApi');
 const {
@@ -183,6 +199,70 @@ describe('Remote Push Notification (Expo Push API & Token Helpers)', () => {
     expect(backendRequest).toHaveBeenCalledWith('/api/notifications/dispatch', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  });
+
+  describe('Expo Go Android SDK 53+ Guard', () => {
+    const originalPlatformOs = Platform.OS;
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      Platform.OS = 'android';
+      isRunningInExpoGo.mockReturnValue(false);
+      Constants.appOwnership = null;
+    });
+
+    afterEach(() => {
+      Platform.OS = originalPlatformOs;
+    });
+
+    test('melewati addPushTokenListener dan getExpoPushTokenAsync saat berjalan di Expo Go Android', async () => {
+      isRunningInExpoGo.mockReturnValue(true);
+
+      expect(isAndroidExpoGoRuntime()).toBe(true);
+
+      const subscription = addPushTokenChangeListener('uid-praktikan-1');
+      expect(typeof subscription.remove).toBe('function');
+      expect(() => subscription.remove()).not.toThrow();
+      expect(Notifications.addPushTokenListener).not.toHaveBeenCalled();
+
+      const registration = await registerForPushNotifications();
+      expect(registration.success).toBe(false);
+      expect(registration.token).toBeNull();
+      expect(Notifications.setNotificationChannelAsync).toHaveBeenCalled();
+      expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
+    });
+
+    test('tetap aman (tidak crash render) jika addPushTokenListener melempar error secara sinkron', () => {
+      Notifications.addPushTokenListener.mockImplementationOnce(() => {
+        throw new Error('Android Push notifications removed from Expo Go');
+      });
+
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const subscription = addPushTokenChangeListener('uid-praktikan-1');
+        expect(typeof subscription.remove).toBe('function');
+        expect(Notifications.addPushTokenListener).toHaveBeenCalledTimes(1);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    test('mendaftarkan listener dan mengambil push token pada development/standalone build Android', async () => {
+      expect(isAndroidExpoGoRuntime()).toBe(false);
+
+      addPushTokenChangeListener('uid-praktikan-1');
+      expect(Notifications.addPushTokenListener).toHaveBeenCalledTimes(1);
+
+      const registration = await registerForPushNotifications();
+      expect(registration).toEqual({
+        success: true,
+        message: 'Push token berhasil diperoleh.',
+        token: 'ExponentPushToken[mock-token]',
+      });
+      expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledWith({
+        projectId: 'test-id',
+      });
     });
   });
 });

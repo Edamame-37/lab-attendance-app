@@ -41,10 +41,10 @@ export const BadgeStatus: React.FC<BadgeStatusProps> = ({
         return {
           label: 'DIBUKA',
           iconName: 'radio-button-on',
-          iconColor: isDark ? '#34D399' : '#059669',
-          backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
-          borderColor: isDark ? 'rgba(52, 211, 153, 0.4)' : '#A7F3D0',
-          textColor: isDark ? '#34D399' : '#047857',
+          iconColor: '#0E6B47',
+          backgroundColor: '#E6F2ED',
+          borderColor: 'rgba(14, 107, 71, 0.35)',
+          textColor: '#0E6B47',
         };
       case 'SELESAI':
         return {
@@ -108,15 +108,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
     alignSelf: 'flex-start',
     borderWidth: 1,
   },
   badgeSmall: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     gap: 4,
   },
   textBase: {

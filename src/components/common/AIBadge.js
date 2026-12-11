@@ -22,7 +22,7 @@ const CATEGORY_SCHEMES = {
     prefix: 'Kategori AI',
     label: 'Dispensasi / Akademik',
     icon: 'school-outline',
-    light: { bg: '#D1FAE5', text: '#065F46', border: '#6EE7B7' },
+    light: { bg: '#E6F2ED', text: '#0E6B47', border: 'rgba(14, 107, 71, 0.35)' },
     dark: { bg: 'rgba(16, 185, 129, 0.16)', text: '#6EE7B7', border: 'rgba(52, 211, 153, 0.4)' },
   },
   'kendala transportasi / teknis': {
@@ -51,7 +51,7 @@ const CATEGORY_SCHEMES = {
     prefix: 'Sentimen EDOM',
     label: 'Positif',
     icon: 'sparkles-outline',
-    light: { bg: '#D1FAE5', text: '#065F46', border: '#6EE7B7' },
+    light: { bg: '#E6F2ED', text: '#0E6B47', border: 'rgba(14, 107, 71, 0.35)' },
     dark: { bg: 'rgba(16, 185, 129, 0.16)', text: '#6EE7B7', border: 'rgba(52, 211, 153, 0.4)' },
   },
   netral: {

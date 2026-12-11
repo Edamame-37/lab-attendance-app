@@ -30,7 +30,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onActionPress,
   style,
 }) => {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
 
   return (
     <View
@@ -69,7 +70,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
             },
           ]}
         >
-          <Ionicons name="information-circle-outline" size={13} color={tema.accent} />
+          <Ionicons name="information-circle-outline" size={13} color={accentFg} />
           <Text style={[styles.secondaryText, { color: tema.accentText }]}>
             {secondaryInfo}
           </Text>

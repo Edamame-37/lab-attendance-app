@@ -37,7 +37,8 @@ if (Platform.OS !== 'web') {
 
 export default function LabMapScreen() {
   const router = useRouter();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const { role, user, userProfile } = useAuth();
   const currentUid = user?.uid || '';
   const currentUserClass = userProfile?.kelas || '';
@@ -243,7 +244,7 @@ export default function LabMapScreen() {
           <Text style={[styles.title, { color: tema.textPrimary }]}>Peta & Lokasi Lab</Text>
         </View>
         <TouchableOpacity onPress={handleRefreshMap} style={styles.refreshIconBtn}>
-          <Ionicons name="refresh" size={20} color={tema.accent} />
+          <Ionicons name="refresh" size={20} color={accentFg} />
         </TouchableOpacity>
       </View>
 
@@ -301,7 +302,7 @@ export default function LabMapScreen() {
                   title={lab.name}
                   description={`Radius: ${lab.radiusMeters || 50} m`}
                   onPress={() => handleSelectLab(lab)}
-                  pinColor="#059669"
+                  pinColor="#0E6B47"
                 />
               );
             })}
@@ -317,11 +318,11 @@ export default function LabMapScreen() {
                   <Text style={[styles.mapLoadingTitle, { color: tema.textPrimary }]}>Peta belum dapat dimuat</Text>
                   <Text style={[styles.mapLoadingText, { color: tema.textSecondary }]}>Periksa koneksi serta konfigurasi Maps SDK for Android.</Text>
                   <TouchableOpacity
-                    style={[styles.mapRetryButton, { borderColor: tema.accent }]}
+                    style={[styles.mapRetryButton, { borderColor: accentFg }]}
                     onPress={handleRefreshMap}
                   >
-                    <Ionicons name="refresh" size={17} color={tema.accent} />
-                    <Text style={[styles.mapRetryText, { color: tema.accent }]}>Coba lagi</Text>
+                    <Ionicons name="refresh" size={17} color={accentFg} />
+                    <Text style={[styles.mapRetryText, { color: accentFg }]}>Coba lagi</Text>
                   </TouchableOpacity>
                 </>
               ) : (
@@ -337,7 +338,7 @@ export default function LabMapScreen() {
         /* Visual Interactive Map Representation for Web / Non-native environments */
         <View style={[styles.visualMapCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
           <View style={styles.visualMapHeader}>
-            <Ionicons name="map-outline" size={20} color={tema.accent} />
+            <Ionicons name="map-outline" size={20} color={accentFg} />
             <Text style={[styles.visualMapTitle, { color: tema.textPrimary }]}>
               Radar Laboratorium Aktif
             </Text>
@@ -374,7 +375,7 @@ export default function LabMapScreen() {
                 onPress={() => handleSelectLab(lab)}
               >
                 <View style={styles.markerBadge}>
-                  <Ionicons name="location" size={20} color={isSelected ? tema.accent : '#059669'} />
+                  <Ionicons name="location" size={20} color={accentFg} />
                 </View>
                 <View style={styles.labItemText}>
                   <Text style={[styles.labItemName, { color: tema.textPrimary }]}>{lab.name}</Text>
@@ -386,7 +387,7 @@ export default function LabMapScreen() {
                 <Ionicons
                   name={isSelected ? 'radio-button-on' : 'chevron-forward'}
                   size={18}
-                  color={isSelected ? tema.accent : tema.textMuted}
+                  color={isSelected ? accentFg : tema.textMuted}
                 />
               </TouchableOpacity>
             );
@@ -430,7 +431,7 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 14, fontWeight: '800', marginTop: 10, marginBottom: 8 },
   labList: { maxHeight: 200 },
   labItem: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 8, gap: 10 },
-  markerBadge: { width: 36, height: 36, borderRadius: 8, backgroundColor: '#E6F4EA', alignItems: 'center', justifyContent: 'center' },
+  markerBadge: { width: 36, height: 36, borderRadius: 8, backgroundColor: '#E6F2ED', alignItems: 'center', justifyContent: 'center' },
   labItemText: { flex: 1 },
   labItemName: { fontSize: 13, fontWeight: '700' },
   labItemDetail: { fontSize: 11, marginTop: 2 },

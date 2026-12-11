@@ -36,7 +36,7 @@ const getSessionStatus = (session) => {
 const SessionCard = ({ session, title, icon }) => (
   <View style={styles.sessionCard}>
     <View style={styles.sessionHeader}>
-      <Ionicons name={icon} size={19} color="#2F625B" />
+      <Ionicons name={icon} size={19} color="#0E6B47" />
       <Text style={styles.sessionTitle}>{title}</Text>
     </View>
     {session ? (
@@ -161,7 +161,7 @@ const styles = StyleSheet.create({
   sessionTitle: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#2F625B',
+    color: '#0E6B47',
   },
   sessionName: {
     fontSize: 15,
@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
   },
   statusBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: '#DCE9C9',
+    backgroundColor: '#E6F2ED',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 6,
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   },
   statusText: {
     fontSize: 11,
-    color: '#2F625B',
+    color: '#0E6B47',
     fontWeight: '600',
     textTransform: 'capitalize',
   },

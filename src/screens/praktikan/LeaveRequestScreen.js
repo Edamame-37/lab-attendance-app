@@ -35,7 +35,8 @@ const formatLeaveStatusLabel = (status) => {
 
 export const LeaveRequestScreen = ({ navigation, route }) => {
   const { user, userProfile } = useAuth();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const router = useRouter();
 
   const requestedSessionId = route?.params?.session?.id || '';
@@ -332,7 +333,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             <Ionicons
               name="calendar-outline"
               size={19}
-              color={tema.accent}
+              color={accentFg}
             />
             <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>
               Pilih Sesi Praktikum
@@ -428,7 +429,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
                         : 'ellipse-outline'
                     }
                     size={21}
-                    color={isSelected ? tema.accent : tema.textMuted}
+                    color={isSelected ? accentFg : tema.textMuted}
                   />
                 </TouchableOpacity>
               );
@@ -449,7 +450,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             <Ionicons
               name="create-outline"
               size={19}
-              color={tema.accent}
+              color={accentFg}
             />
             <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>
               Alasan Ketidakhadiran
@@ -497,7 +498,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           <Ionicons
             name="information-circle-outline"
             size={20}
-            color={tema.accent}
+            color={accentFg}
           />
           <Text style={[styles.noticeText, { color: tema.accentText }]}>
             Pengajuan akan dianalisis oleh AI sebagai informasi pendukung
@@ -516,7 +517,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
               },
             ]}
           >
-            <Ionicons name="checkmark-circle-outline" size={20} color={tema.accent} />
+            <Ionicons name="checkmark-circle-outline" size={20} color={accentFg} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.alreadySubmittedTitle, { color: tema.accentText }]}>
                 Kamu sudah mengajukan izin untuk sesi ini
