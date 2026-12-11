@@ -153,31 +153,69 @@ export const selectAbsentCandidatesForSession = ({
   const sessionClass = String(session.kelas || '').trim();
   const candidateMap = new Map();
 
-  const registerCandidate = (rawMember) => {
-    const uid = String(rawMember?.uid || rawMember?.studentId || '').trim();
+  const extractUid = (rawMember) => {
+    if (typeof rawMember === 'string') return rawMember.trim();
+    return String(rawMember?.uid || rawMember?.studentId || '').trim();
+  };
+
+  const explicitParticipantIds = new Set(
+    (Array.isArray(session.daftarPesertaIds) ? session.daftarPesertaIds : [])
+      .map((rawId) => String(rawId || '').trim())
+      .filter(Boolean)
+  );
+
+  const findMemberProfile = (uid) => {
+    const memberLists = [session.daftarPeserta, lab?.studentMembers];
+    for (const members of memberLists) {
+      if (!Array.isArray(members)) continue;
+      const match = members.find((member) => extractUid(member) === uid);
+      if (match) return match;
+    }
+    return null;
+  };
+
+  const registerCandidate = (rawMember, { forceInclude = false } = {}) => {
+    const uid = extractUid(rawMember);
     if (!uid) return;
 
-    const memberClass = String(rawMember?.kelas || rawMember?.studentClass || '').trim();
-    // Jika sesi spesifik kelas dan peserta memiliki kelas berbeda, lewati
-    if (sessionClass && memberClass && memberClass !== sessionClass) {
+    const memberClass = String(
+      typeof rawMember === 'string'
+        ? ''
+        : rawMember?.kelas || rawMember?.studentClass || ''
+    ).trim();
+    if (!forceInclude && sessionClass && memberClass && memberClass !== sessionClass) {
       return;
     }
 
     if (!candidateMap.has(uid)) {
       candidateMap.set(uid, {
         studentId: uid,
-        studentName: String(rawMember?.nama || rawMember?.studentName || 'Praktikan').trim(),
-        studentNim: String(rawMember?.nomorInduk || rawMember?.nim || rawMember?.studentNim || '-').trim(),
+        studentName: String(
+          typeof rawMember === 'string'
+            ? ''
+            : rawMember?.nama || rawMember?.studentName || ''
+        ).trim() || 'Praktikan',
+        studentNim: String(
+          typeof rawMember === 'string'
+            ? ''
+            : rawMember?.nomorInduk || rawMember?.nim || rawMember?.studentNim || ''
+        ).trim() || '-',
         studentClass: memberClass || sessionClass || '-',
       });
     }
   };
 
   if (Array.isArray(session.daftarPeserta)) {
-    session.daftarPeserta.forEach(registerCandidate);
+    session.daftarPeserta.forEach((member) => {
+      registerCandidate(member, { forceInclude: explicitParticipantIds.has(extractUid(member)) });
+    });
   }
+  explicitParticipantIds.forEach((uid) => {
+    if (candidateMap.has(uid)) return;
+    registerCandidate(findMemberProfile(uid) || { uid }, { forceInclude: true });
+  });
   if (Array.isArray(lab?.studentMembers)) {
-    lab.studentMembers.forEach(registerCandidate);
+    lab.studentMembers.forEach((member) => registerCandidate(member));
   }
 
   return Array.from(candidateMap.values()).filter(
