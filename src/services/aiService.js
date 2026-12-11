@@ -9,8 +9,30 @@ import leaveReasonModel from '../../ai/model-leave-reason.json';
 // Mengambil factory classifier dari module CommonJS agar dapat digunakan oleh source ESM.
 const { createSentimentClassifier } = sentimentModule;
 
-// Membentuk satu classifier reusable saat module pertama kali dimuat.
-const classifySentiment = createSentimentClassifier(model);
+// Kedua model memiliki tujuan berbeda dan diinisialisasi sekali saat module dimuat.
+const classifySentiment = createSentimentClassifier(edomModel);
+const classifyLeaveReasonModel = createSentimentClassifier(leaveReasonModel);
+
+const normalizeInput = (text) => {
+  if (typeof text !== 'string') {
+    throw new TypeError('text must be a string');
+  }
+
+  const normalizedText = text.trim();
+  if (!normalizedText) {
+    throw new Error('text must not be empty');
+  }
+
+  return normalizedText;
+};
+
+const toServiceResult = (result, unknownCategory = null) => ({
+  category: result.label ?? unknownCategory,
+  status: result.status,
+  scores: result.scores,
+  scoreType: result.scoreType,
+  experimental: result.experimental,
+});
 
 /**
  * Menganalisis sentimen teks dan mengembalikan kontrak hasil yang stabil untuk UI.
@@ -18,27 +40,16 @@ const classifySentiment = createSentimentClassifier(model);
  * @returns {{category: string, status: string, scores: object, scoreType: string, experimental: boolean}}
  */
 export function analyzeSentiment(text) {
-  // Menolak tipe selain string agar classifier tidak menerima input ambigu.
-  if (typeof text !== 'string') {
-    throw new TypeError('text must be a string');
-  }
+  return toServiceResult(classifySentiment(normalizeInput(text)));
+}
 
-  // Menghapus whitespace luar sebelum teks diproses model.
-  const normalizedText = text.trim();
-  // Menolak string kosong karena tidak memiliki sinyal sentimen.
-  if (!normalizedText) {
-    throw new Error('text must not be empty');
-  }
-
-  // LOCAL MODEL: Menjalankan classifier sinkron tanpa mengirim data pengguna keluar perangkat.
-  const result = classifySentiment(normalizedText);
-
-  // Memetakan hasil internal model ke bentuk yang digunakan screen izin.
-  return {
-    category: result.label,
-    status: result.status,
-    scores: result.scores,
-    scoreType: result.scoreType,
-    experimental: result.experimental,
-  };
+/**
+ * Mengklasifikasikan alasan izin secara lokal. Input di luar kosakata tetap
+ * dikembalikan sebagai kasus verifikasi manual dan tidak menggagalkan submit.
+ */
+export function classifyLeaveReason(text) {
+  return toServiceResult(
+    classifyLeaveReasonModel(normalizeInput(text)),
+    'Perlu Verifikasi Manual',
+  );
 }

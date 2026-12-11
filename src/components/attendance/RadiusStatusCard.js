@@ -30,7 +30,7 @@ const getStatusPresentation = ({
   }
   const effectiveRadius = Number(radiusMeters) || 0;
   if (distanceMeters <= effectiveRadius) {
-    return { icon: 'checkmark-circle-outline', label: 'Di dalam radius lab', color: '#059669' };
+    return { icon: 'checkmark-circle-outline', label: 'Di dalam radius lab', color: '#0E6B47' };
   }
   return { icon: 'close-circle-outline', label: 'Di luar radius lab', color: '#DC2626' };
 };
@@ -44,7 +44,8 @@ export default function RadiusStatusCard({
   hasConfiguredLabLocation,
   onRefresh,
 }) {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const presentation = getStatusPresentation({
     isLoading,
     error,
@@ -95,12 +96,12 @@ export default function RadiusStatusCard({
       ) : null}
 
       <TouchableOpacity
-        style={[styles.refreshButton, { borderColor: tema.accent }]}
+        style={[styles.refreshButton, { borderColor: accentFg }]}
         onPress={onRefresh}
         disabled={isLoading}
       >
-        <Ionicons name="refresh-outline" size={17} color={tema.accent} />
-        <Text style={[styles.refreshText, { color: tema.accent }]}>Perbarui Lokasi</Text>
+        <Ionicons name="refresh-outline" size={17} color={accentFg} />
+        <Text style={[styles.refreshText, { color: accentFg }]}>Perbarui Lokasi</Text>
       </TouchableOpacity>
     </View>
   );

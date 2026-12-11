@@ -18,6 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { backendRequest } from './backendApi';
 import { validateCoordinates } from './locationService';
 
 // Koleksi utama dan batas maksimum write Firestore per batch.
@@ -469,7 +470,7 @@ const bulkAssignMembersToLab = async ({
  * `labs.studentMembers`/`labs.studentIds` sinkron.
  * Operasi ini tidak mengubah `sessions.daftarPesertaIds` atau `users.assignedLabIds`.
  */
-export const bulkAssignStudentsToLab = ({ students, ...params }) => bulkAssignMembersToLab({
+export const bulkAssignStudentsToLabDirectLegacy = ({ students, ...params }) => bulkAssignMembersToLab({
   ...params,
   members: students,
   memberField: 'studentMembers',
@@ -482,7 +483,7 @@ export const bulkAssignStudentsToLab = ({ students, ...params }) => bulkAssignMe
  * `labs.asprakMembers`/`labs.asprakIds` sinkron.
  * Operasi ini tidak menetapkan `sessions.asistenId` atau `users.assignedLabIds`.
  */
-export const bulkAssignAspraksToLab = ({ aspraks, ...params }) => bulkAssignMembersToLab({
+export const bulkAssignAspraksToLabDirectLegacy = ({ aspraks, ...params }) => bulkAssignMembersToLab({
   ...params,
   members: aspraks,
   memberField: 'asprakMembers',
@@ -511,7 +512,7 @@ const validateTransferInput = ({ fromLabId, toLabId, identifier, userId }) => {
  * PEMBAGIAN MANUAL PRAKTIKAN: Memindahkan membership praktikan antar-lab dalam satu transaction.
  * Jadwal sesi dan assignedLabIds user tidak diubah oleh operasi transfer ini.
  */
-export const transferStudentBetweenLabs = async ({
+export const transferStudentBetweenLabsDirectLegacy = async ({
   fromLabId,
   toLabId,
   studentIdentifier,
@@ -571,7 +572,7 @@ export const transferStudentBetweenLabs = async ({
  * PEMBAGIAN MANUAL ASPRAK: Memindahkan membership Asprak/Aslab antar-lab secara atomik.
  * Ownership sesi yang sudah ada tidak dipindahkan otomatis.
  */
-export const transferAsprakBetweenLabs = async ({
+export const transferAsprakBetweenLabsDirectLegacy = async ({
   fromLabId,
   toLabId,
   asprakIdentifier,
@@ -635,3 +636,47 @@ export const transferAsprakBetweenLabs = async ({
     return { success: true, memberType: 'asprak', member: movedMember };
   });
 };
+
+export const bulkAssignStudentsToLab = async ({ labId, students }) => backendRequest(
+  `/api/labs/${encodeURIComponent(labId)}/members/assign`,
+  {
+    method: 'POST',
+    body: JSON.stringify({ memberType: 'students', members: students }),
+  },
+);
+
+export const bulkAssignAspraksToLab = async ({ labId, aspraks }) => backendRequest(
+  `/api/labs/${encodeURIComponent(labId)}/members/assign`,
+  {
+    method: 'POST',
+    body: JSON.stringify({ memberType: 'asprak', members: aspraks }),
+  },
+);
+
+export const transferStudentBetweenLabs = async ({
+  fromLabId,
+  toLabId,
+  studentIdentifier,
+}) => backendRequest('/api/labs/members/transfer', {
+  method: 'POST',
+  body: JSON.stringify({
+    fromLabId,
+    toLabId,
+    memberIdentifier: studentIdentifier,
+    memberType: 'students',
+  }),
+});
+
+export const transferAsprakBetweenLabs = async ({
+  fromLabId,
+  toLabId,
+  asprakIdentifier,
+}) => backendRequest('/api/labs/members/transfer', {
+  method: 'POST',
+  body: JSON.stringify({
+    fromLabId,
+    toLabId,
+    memberIdentifier: asprakIdentifier,
+    memberType: 'staff',
+  }),
+});

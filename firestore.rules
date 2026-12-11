@@ -171,7 +171,11 @@ service cloud.firestore {
           'studentIds',
           'studentMembers'
         ]) &&
-        data.aslabId == request.auth.uid;
+        data.aslabId == request.auth.uid &&
+        data.asprakIds.size() == 0 &&
+        data.asprakMembers.size() == 0 &&
+        data.studentIds.size() == 0 &&
+        data.studentMembers.size() == 0;
     }
 
     // ENFORCEMENT PEMBAGIAN ASPRAK: hanya Aslab atau Asisten pada `labs.asprakIds` yang dapat mengelola lab.
@@ -753,11 +757,6 @@ service cloud.firestore {
           'totalPertemuan',
           'jadwalMingguan',
           'address',
-          'aslabId',
-          'asprakIds',
-          'asprakMembers',
-          'studentIds',
-          'studentMembers',
           'isActive',
           'updatedAt',
           'updatedBy'
@@ -832,8 +831,9 @@ service cloud.firestore {
         resource.data.get('studentId', '') == request.auth.uid
       );
 
-      allow create: if (isPraktikan() && validAttendanceCreate(attendanceId)) ||
-        validAbsentAttendanceCreate(attendanceId);
+      // Presensi HADIR ditulis secara atomik bersama fine oleh backend Firebase Admin.
+      // Client hanya boleh membuat catatan TIDAK_HADIR yang lolos validasi khusus.
+      allow create: if validAbsentAttendanceCreate(attendanceId);
 
       allow update, delete: if false;
     }
@@ -881,7 +881,8 @@ service cloud.firestore {
         isAslab()
       );
 
-      allow create: if isPraktikan() && validFineCreate(fineId);
+      // Fine hanya dibuat backend dalam transaksi yang sama dengan attendance.
+      allow create: if false;
 
       allow update, delete: if false;
     }

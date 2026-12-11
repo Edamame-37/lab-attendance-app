@@ -7,7 +7,7 @@ require('dotenv').config({
 const express = require('express');
 const cors = require('cors');
 
-const { adminAuth, adminDb, FieldValue } = require('./firebaseAdmin');
+const { adminAuth, adminDb, FieldValue, GeoPoint, Timestamp } = require('./firebaseAdmin');
 
 const {
   createXenditInvoice,
@@ -19,6 +19,11 @@ const {
 const { sendPushToUsers } = require('./pushClient');
 const { canManageSession, isAsisten, isAslab } = require('./notificationAuthorization');
 const { PaymentIdentityError, validateInvoiceIdentity } = require('./paymentValidation');
+const {
+  AttendanceValidationError,
+  validateAttendanceRequest,
+} = require('./attendanceValidation');
+const { assignMembersToLab, transferLabMember } = require('./labMemberService');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -93,6 +98,195 @@ async function isPraktikan(uid) {
   const roles = await getUserRoles(uid);
   return roles.includes('praktikan');
 }
+
+function formatWibDate(nowMs) {
+  const date = new Date(nowMs + 7 * 60 * 60 * 1000);
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function formatWibTime(nowMs) {
+  const date = new Date(nowMs + 7 * 60 * 60 * 1000);
+  return `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}:${String(date.getUTCSeconds()).padStart(2, '0')} WIB`;
+}
+
+app.post('/api/attendance', authenticate, async (req, res) => {
+  try {
+    const sessionId = String(req.body?.sessionId || '').trim();
+    const location = req.body?.location;
+    if (!sessionId || !location) {
+      return res.status(400).json({ message: 'Sesi dan lokasi perangkat wajib disertakan.' });
+    }
+
+    const attendanceId = `${sessionId}_${req.user.uid}`;
+    const userRef = adminDb.collection('users').doc(req.user.uid);
+    const sessionRef = adminDb.collection('sessions').doc(sessionId);
+    const attendanceRef = adminDb.collection('attendances').doc(attendanceId);
+    const fineRef = fines.doc(attendanceId);
+    const leaveRef = adminDb.collection('leave_requests').doc(attendanceId);
+
+    const result = await adminDb.runTransaction(async (transaction) => {
+      const [userSnapshot, sessionSnapshot, attendanceSnapshot, leaveSnapshot] = await Promise.all([
+        transaction.get(userRef),
+        transaction.get(sessionRef),
+        transaction.get(attendanceRef),
+        transaction.get(leaveRef),
+      ]);
+      if (!userSnapshot.exists) throw new AttendanceValidationError(403, 'Profil pengguna tidak ditemukan.');
+      if (!sessionSnapshot.exists) throw new AttendanceValidationError(404, 'Sesi praktikum tidak ditemukan.');
+      if (attendanceSnapshot.exists) throw new AttendanceValidationError(409, 'Anda sudah melakukan presensi pada sesi ini.');
+
+      const profile = userSnapshot.data();
+      const session = sessionSnapshot.data();
+      if (!session.labId) throw new AttendanceValidationError(409, 'Sesi belum memiliki laboratorium.');
+      const labRef = adminDb.collection('labs').doc(session.labId);
+      const labSnapshot = await transaction.get(labRef);
+      if (!labSnapshot.exists) throw new AttendanceValidationError(409, 'Laboratorium sesi tidak ditemukan.');
+
+      const nowMs = Date.now();
+      const validation = validateAttendanceRequest({
+        uid: req.user.uid,
+        profile,
+        session,
+        lab: labSnapshot.data(),
+        location,
+        nowMs,
+      });
+      const attendance = {
+        id: attendanceId,
+        sessionId,
+        namaPraktikum: session.namaPraktikum || 'Praktikum',
+        topikMateri: session.topikMateri || '',
+        studentId: req.user.uid,
+        studentName: profile.nama,
+        studentNim: profile.nomorInduk,
+        studentClass: profile.kelas || session.kelas || '',
+        statusKehadiran: 'HADIR',
+        isLate: validation.isLate,
+        lateMinutes: validation.lateMinutes,
+        attendancePunctuality: validation.isLate ? 'LATE' : 'ON_TIME',
+        recordedBy: 'student',
+        catatan: '',
+        timestamp: FieldValue.serverTimestamp(),
+        waktuPresensi: formatWibTime(nowMs),
+        tanggal: formatWibDate(nowMs),
+        labId: session.labId,
+        location: new GeoPoint(validation.coordinates.latitude, validation.coordinates.longitude),
+        locationAccuracyMeters: validation.accuracyMeters,
+        distanceMeters: validation.distanceMeters,
+        locationCapturedAt: Timestamp.fromMillis(validation.capturedAt),
+      };
+      transaction.create(attendanceRef, attendance);
+
+      const hasApprovedLeave = leaveSnapshot.exists && leaveSnapshot.data().status === 'approved';
+      let fine = null;
+      if (validation.isLate && !hasApprovedLeave) {
+        fine = {
+          id: attendanceId,
+          attendanceId,
+          sessionId,
+          sessionName: attendance.namaPraktikum,
+          labId: session.labId,
+          labName: session.ruangLab || labSnapshot.data().name || '',
+          studentId: req.user.uid,
+          studentName: profile.nama,
+          studentNim: profile.nomorInduk,
+          studentClass: attendance.studentClass,
+          lateMinutes: validation.lateMinutes,
+          gracePeriodMinutes: validation.gracePeriodMinutes,
+          amount: validation.fineAmount,
+          paymentStatus: 'pending',
+          latestOrderId: null,
+          latestInvoiceId: null,
+          latestInvoiceUrl: null,
+          paidAt: null,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        transaction.create(fineRef, fine);
+      }
+      return { attendance, fine, validation, hasApprovedLeave };
+    });
+
+    if (result.fine) {
+      sendPushToUsers(adminDb, [req.user.uid], {
+        title: 'Tagihan Denda Baru',
+        body: `Tagihan denda ${result.fine.sessionName} sebesar ${formatRupiah(result.fine.amount)} telah diterbitkan.`,
+        data: {
+          type: 'fine_created',
+          fineId: attendanceId,
+          route: '/tagihan-denda',
+          eventKey: `fine_created:${attendanceId}`,
+        },
+      }).catch((error) => console.warn('Gagal mengirim push denda:', error?.message || error));
+    }
+
+    return res.status(201).json({
+      success: true,
+      id: attendanceId,
+      data: result.attendance,
+      isLate: result.validation.isLate,
+      lateMinutes: result.validation.lateMinutes,
+      fineAmount: result.fine?.amount || 0,
+      fineCreated: Boolean(result.fine),
+      excused: result.hasApprovedLeave,
+      message: result.validation.isLate
+        ? result.fine
+          ? `Presensi tercatat terlambat (+${result.validation.lateMinutes} menit) dan tagihan denda dibuat.`
+          : 'Presensi tercatat terlambat, tetapi denda dibebaskan karena izin telah disetujui.'
+        : 'Presensi berhasil dicatat tepat waktu.',
+    });
+  } catch (error) {
+    if (error instanceof AttendanceValidationError) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    console.error('Attendance submission error:', error);
+    return res.status(500).json({ success: false, message: 'Presensi tidak dapat diproses.' });
+  }
+});
+
+app.post('/api/labs/:labId/members/assign', authenticate, async (req, res) => {
+  try {
+    const roles = await getUserRoles(req.user.uid);
+    if (!isAslab(roles)) return res.status(403).json({ message: 'Hanya Aslab yang dapat mengatur anggota.' });
+    const memberType = req.body?.memberType;
+    if (!['students', 'asprak'].includes(memberType)) {
+      return res.status(400).json({ message: 'Tipe anggota tidak valid.' });
+    }
+    const result = await assignMembersToLab({
+      adminDb,
+      FieldValue,
+      labId: req.params.labId,
+      candidates: req.body?.members,
+      memberType,
+      actorUid: req.user.uid,
+    });
+    return res.json(result);
+  } catch (error) {
+    return res.status(400).json({ message: error.message || 'Assignment anggota gagal.' });
+  }
+});
+
+app.post('/api/labs/members/transfer', authenticate, async (req, res) => {
+  try {
+    const roles = await getUserRoles(req.user.uid);
+    if (!isAslab(roles)) return res.status(403).json({ message: 'Hanya Aslab yang dapat memindahkan anggota.' });
+    const result = await transferLabMember({
+      adminDb,
+      FieldValue,
+      fromLabId: req.body?.fromLabId,
+      toLabId: req.body?.toLabId,
+      memberIdentifier: req.body?.memberIdentifier,
+      memberType: req.body?.memberType,
+      actorUid: req.user.uid,
+    });
+    return res.json(result);
+  } catch (error) {
+    return res.status(400).json({ message: error.message || 'Transfer anggota gagal.' });
+  }
+});
 
 // Memformat nominal rupiah untuk pesan notifikasi.
 function formatRupiah(amount) {
@@ -188,6 +382,8 @@ async function updatePayment(externalId, invoice) {
         externalId,
         fineId: result.fineId || null,
         status: result.status,
+        route: isSuccess ? '/riwayat-pembayaran' : '/tagihan-denda',
+        eventKey: `${isSuccess ? 'payment_success' : isPending ? 'payment_pending' : 'payment_failed'}:${externalId}`,
       },
     }).catch((err) => {
       console.warn('Gagal mengirim remote push status pembayaran:', err?.message || err);

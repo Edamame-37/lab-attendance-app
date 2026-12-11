@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { BrandLogo } from '@/components/common/BrandLogo';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { radius, spacing } from '@/theme';
@@ -26,7 +27,8 @@ const ROLE_ICONS: Record<PeranPengguna, React.ComponentProps<typeof Ionicons>['n
 export const AppHeader: React.FC<AppHeaderProps> = ({ customTitle }) => {
   const router = useRouter();
   const { userProfile, role, availableRoles, setActiveRole } = useAuth();
-  const { tema } = useApp();
+  const { tema, modeTema, toggleModeTema } = useApp();
+  const isDark = modeTema === 'dark';
   const [roleModalVisible, setRoleModalVisible] = useState(false);
 
   const initials = useMemo(
@@ -70,16 +72,43 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ customTitle }) => {
           </View>
         </View>
 
-        {availableRoles.length > 1 ? (
+        <View style={styles.rightActions}>
           <TouchableOpacity
             style={[styles.actionButton, { backgroundColor: tema.surface, borderColor: tema.border }]}
-            onPress={() => setRoleModalVisible(true)}
+            onPress={toggleModeTema}
             accessibilityRole="button"
-            accessibilityLabel="Ganti mode akun"
+            accessibilityLabel={isDark ? 'Aktifkan tema terang' : 'Aktifkan tema gelap'}
           >
-            <Ionicons name="swap-horizontal" size={18} color={tema.textSecondary} />
+            <Ionicons
+              name={isDark ? 'sunny-outline' : 'moon-outline'}
+              size={18}
+              color={isDark ? '#F8FAFC' : tema.textSecondary}
+            />
           </TouchableOpacity>
-        ) : null}
+
+          {availableRoles.length > 1 ? (
+            <TouchableOpacity
+              style={[styles.actionButton, { backgroundColor: tema.surface, borderColor: tema.border }]}
+              onPress={() => setRoleModalVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Ganti mode akun"
+            >
+              <Ionicons name="swap-horizontal" size={18} color={isDark ? '#F8FAFC' : tema.textSecondary} />
+            </TouchableOpacity>
+          ) : null}
+
+          <View
+            style={[
+              styles.brandBadge,
+              {
+                backgroundColor: isDark ? '#0B3B2B' : '#FFFFFF',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : tema.border,
+              },
+            ]}
+          >
+            <BrandLogo size={26} accessibilityLabel="Logo VERVE" />
+          </View>
+        </View>
       </View>
 
       <Modal
@@ -115,12 +144,18 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ customTitle }) => {
                   <Ionicons
                     name={ROLE_ICONS[availableRole]}
                     size={20}
-                    color={selected ? tema.accent : tema.textSecondary}
+                    color={selected ? (isDark ? tema.accentText : tema.accent) : tema.textSecondary}
                   />
                   <Text style={[styles.roleOptionText, { color: tema.textPrimary }]}>
                     {ROLE_LABELS[availableRole]}
                   </Text>
-                  {selected ? <Ionicons name="checkmark-circle" size={20} color={tema.accent} /> : null}
+                  {selected ? (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={20}
+                      color={isDark ? tema.accentText : tema.accent}
+                    />
+                  ) : null}
                 </TouchableOpacity>
               );
             })}
@@ -139,7 +174,9 @@ const styles = StyleSheet.create({
   userMeta: { flex: 1 },
   userName: { fontSize: 15, fontWeight: '700' },
   userRole: { fontSize: 12, fontWeight: '500', marginTop: 1 },
-  actionButton: { width: 40, height: 40, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  actionButton: { width: 38, height: 38, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  rightActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  brandBadge: { width: 38, height: 38, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center', padding: 4 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.55)', alignItems: 'center', justifyContent: 'center', padding: spacing.gutter },
   modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.xl, borderWidth: 1, padding: spacing.xl },
   modalTitle: { fontSize: 16, fontWeight: '800' },

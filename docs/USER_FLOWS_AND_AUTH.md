@@ -4,17 +4,17 @@ Dokumen ini menjadi kontrak operasional untuk autentikasi, otorisasi route, dan 
 
 ## Role dan Matriks Akses
 
-| Area | Praktikan | Asisten | Tanpa Login |
-|---|---:|---:|---:|
-| Login dan registrasi praktikan | Tidak | Tidak | Ya |
-| Dashboard, profil, peta lab | Ya | Ya | Tidak |
-| Daftar sesi | Ya | Ya | Tidak |
-| Presensi berbasis lokasi | Ya | Tidak | Tidak |
-| Pengajuan dan status izin | Ya | Tidak | Tidak |
-| Rekap seluruh presensi | Tidak | Ya | Tidak |
-| Kelola lokasi lab | Tidak | Ya | Tidak |
-| Kelola dan buka/tutup sesi | Tidak | Ya | Tidak |
-| Review izin | Tidak | Ya | Tidak |
+| Area | Praktikan | Asisten/Asprak | Aslab | Tanpa Login |
+|---|---:|---:|---:|---:|
+| Login dan registrasi praktikan | Tidak | Tidak | Tidak | Ya |
+| Dashboard, profil, peta lab | Ya | Ya | Ya | Tidak |
+| Daftar sesi | Ya | Ya | Ya | Tidak |
+| Presensi berbasis lokasi | Ya | Tidak | Tidak | Tidak |
+| Pengajuan dan status izin | Ya | Tidak | Tidak | Tidak |
+| Rekap seluruh presensi | Tidak | Ya | Ya | Tidak |
+| Kelola laboratorium dan anggota | Tidak | Tidak | Ya | Tidak |
+| Kelola dan buka/tutup sesi | Tidak | Ya | Tidak | Tidak |
+| Review izin | Tidak | Ya | Tidak | Tidak |
 
 Akun dapat memiliki lebih dari satu role. `roles` adalah hak akses yang diprovisikan, sedangkan role aktif adalah preferensi tampilan lokal dan harus selalu merupakan anggota `roles`.
 
@@ -27,8 +27,8 @@ Akun dapat memiliki lebih dari satu role. `roles` adalah hak akses yang diprovis
 | `nama` | string | Form/profil | Ya | Panjang 2–100 karakter. |
 | `nomorInduk` | string | Form/provisioning | Tidak | Identitas akademik tetap. |
 | `kelas` | string | Form/provisioning | Tidak | Wajib untuk akun yang memiliki role praktikan. |
-| `role` | `praktikan \| asisten` | Provisioning | Tidak | Role canonical/fallback dan harus ada di `roles`. |
-| `roles` | array | Provisioning | Tidak | Satu atau dua role valid tanpa role lain. |
+| `role` | `praktikan \| asisten \| aslab` | Provisioning | Tidak | Role canonical/fallback dan harus ada di `roles`. |
+| `roles` | array | Provisioning | Tidak | Satu sampai tiga role valid tanpa role lain. |
 | `accountStatus` | `active \| suspended` | Provisioning | Tidak | Hanya akun aktif yang dapat memakai data aplikasi. |
 | `createdAt` | timestamp | Server | Tidak | Tidak dapat diubah. |
 | `updatedAt` | timestamp | Server | Otomatis | Harus sama dengan waktu request saat profil diperbarui. |
@@ -70,7 +70,8 @@ flowchart TD
   Choice -->|Hadir| Permission[Minta izin lokasi]
   Permission --> Location[Ambil lokasi terbaru]
   Location --> Geo{Akurasi maksimal 50 m dan dalam radius?}
-  Geo -- Ya --> Attendance[Simpan attendances/sessionId_uid]
+  Geo -- Ya --> Backend[Backend validasi identitas, sesi, lokasi, dan waktu]
+  Backend --> Attendance[Transaksi attendance dan fine]
   Geo -- Tidak --> Retry[Tolak dan berikan petunjuk pemulihan]
   Choice -->|Izin| Reason[Isi alasan 10–1000 karakter]
   Reason --> Leave[Simpan leave_requests/sessionId_uid]
@@ -81,8 +82,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  Dashboard[Dashboard asisten] --> Lab[Kelola lab aktif]
-  Lab --> Create[Buat sesi tertutup milik asisten]
+  Dashboard[Dashboard Asprak] --> Create[Buat sesi pada lab yang ditugaskan]
   Create --> Open[Buka sesi]
   Open --> Monitor[Monitor rekap real-time]
   Monitor --> Review[Review izin pending]
@@ -99,7 +99,8 @@ Proteksi diterapkan berlapis melalui `Stack.Protected` dan `Tabs.Protected`:
 |---|---|
 | Publik | `/login`, `/register` |
 | Semua akun aktif | `/(tabs)`, `/peta-lab` |
-| Asisten | `/sesi`, `/lokasi-lab`, `/review-izin`, tab Rekap |
+| Asisten | `/sesi`, `/review-izin`, tab Rekap |
+| Aslab | `/dashboard-aslab`, `/lokasi-lab`, `/bulk-insert`, `/transfer-lab`, tab Rekap |
 | Praktikan | `/presensi-lokasi`, `/pengajuan-izin`, `/status-izin`, tab Presensi |
 
 Perubahan role aktif menyebabkan route yang tidak lagi berhak diakses dilepas dari navigator dan pengguna dikembalikan ke dashboard.
@@ -109,7 +110,8 @@ Perubahan role aktif menyebabkan route yang tidak lagi berhak diakses dilepas da
 - Presensi menggunakan ID deterministik `${sessionId}_${uid}` sehingga satu akun hanya dapat presensi sekali per sesi.
 - Pengajuan izin menggunakan ID deterministik yang sama sehingga satu akun hanya dapat membuat satu pengajuan per sesi.
 - Nama, NIM, kelas, dan UID pada presensi/izin diverifikasi terhadap profil server, bukan dipercaya dari input UI.
-- Presensi hanya diterima untuk sesi terbuka, kelas yang sama, lab aktif, lokasi maksimal berumur lima menit, akurasi maksimal 50 meter, dan jarak dalam radius lab.
+- Presensi hanya diterima backend untuk sesi terbuka, assignment yang sesuai, lab aktif, lokasi maksimal berumur satu menit, akurasi maksimal 50 meter, bukan lokasi simulasi yang terdeteksi, dan jarak dalam radius lab.
+- Attendance hadir dan fine tidak dapat dibuat langsung oleh client; keduanya ditulis atomik oleh Firebase Admin.
 - Hanya asisten pemilik sesi yang dapat mengubah atau menghapus sesi tersebut.
 - Keputusan izin menyimpan nama dan UID reviewer; pengajuan yang sudah diputuskan tidak dapat diproses ulang.
 

@@ -5,7 +5,7 @@ const {
   initializeApp,
 } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
-const { FieldValue, getFirestore } = require('firebase-admin/firestore');
+const { FieldValue, GeoPoint, Timestamp, getFirestore } = require('firebase-admin/firestore');
 
 // Inisialisasi Firebase Admin SDK.
 if (getApps().length === 0) {
@@ -35,4 +35,6 @@ module.exports = {
   adminAuth,
   adminDb,
   FieldValue,
+  GeoPoint,
+  Timestamp,
 };
