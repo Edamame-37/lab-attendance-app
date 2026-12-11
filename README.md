@@ -1,6 +1,6 @@
 # Presensi Praktikum Mobile
 
-Aplikasi presensi laboratorium berbasis React Native dan Expo SDK 58. Sistem mengintegrasikan autentikasi Firebase, pengelolaan laboratorium dan sesi praktikum untuk tiga peran, presensi berbasis lokasi, rekap real-time, pengajuan izin, analisis sentimen lokal EDOM, denda keterlambatan, serta pembayaran Xendit Test Mode.
+Aplikasi presensi laboratorium berbasis React Native dan Expo SDK 58. Sistem mengintegrasikan autentikasi Firebase, pengelolaan laboratorium dan sesi praktikum untuk tiga peran, presensi berbasis lokasi, rekap real-time, pengajuan izin, klasifikasi alasan izin lokal AI (serta kompatibilitas EDOM), denda keterlambatan, serta pembayaran Xendit Test Mode.
 
 ## Daftar Isi
 
@@ -23,7 +23,7 @@ Aplikasi presensi laboratorium berbasis React Native dan Expo SDK 58. Sistem men
 Aplikasi dikembangkan dalam empat sprint:
 
 1. **Sprint 1 — Antarmuka dan alur dasar:** navigasi utama, jadwal sesi, presensi, rekap, profil, dan sistem tema.
-2. **Sprint 2 — Firebase dan AI:** autentikasi, sinkronisasi Firestore, pengajuan izin, review asisten, dan klasifikasi sentimen EDOM.
+2. **Sprint 2 — Firebase dan AI:** autentikasi, sinkronisasi Firestore, pengajuan izin, review asisten, dan klasifikasi alasan izin AI lokal (serta kompatibilitas EDOM).
 3. **Sprint 3 — Lokasi dan perangkat:** presensi berbasis radius, pengelolaan lokasi laboratorium, peta interaktif, permission perangkat, dan fondasi notifikasi.
 4. **Sprint 4 — Aslab, denda, dan pembayaran:** role Aslab, bulk insert dan transfer anggota lab, dashboard operasional, grace period, denda keterlambatan, serta pembayaran Xendit melalui backend terverifikasi.
 
@@ -141,7 +141,7 @@ flowchart TD
   Payment --> Firestore
 
   Role --> Leave[Pengajuan atau Review Izin]
-  Leave --> AI[EDOM Lokal]
+  Leave --> AI[Klasifikasi Alasan Izin Lokal]
   AI --> Firestore
 ```
 
@@ -162,13 +162,13 @@ flowchart LR
 ### Alur Pengajuan Izin
 
 1. Praktikan memilih sesi terbuka dan menulis alasan izin.
-2. Model EDOM menganalisis alasan secara lokal.
+2. Model klasifikasi alasan izin (`ai/model-leave-reason.json`) menganalisis alasan secara lokal.
 3. Pengajuan disimpan ke `leave_requests` dengan status `pending`.
 4. Asisten meninjau alasan dan label AI sebagai informasi pendukung.
 5. Keputusan disimpan secara transaksional sebagai `approved` atau `rejected`.
 6. Praktikan menerima pembaruan status melalui listener Firestore.
 
-Hasil AI bersifat eksperimental dan tidak digunakan sebagai keputusan otomatis.
+Hasil AI hanya bersifat informasi pendukung dan tidak digunakan sebagai keputusan otomatis.
 
 ### Alur Keterlambatan dan Pembayaran Denda
 
@@ -215,7 +215,7 @@ Pembayaran denda tidak mengubah status kehadiran. Secret key Xendit dan kredensi
 
 ```text
 ppk-mobile-praktikum/
-|-- ai/                         # Model dan inference EDOM
+|-- ai/                         # Model dan inference AI lokal (alasan izin dan EDOM)
 |-- assets/                     # Ikon, splash screen, dan aset aplikasi
 |-- backend/                    # Backend Express untuk pembayaran Xendit
 |-- scripts/                    # Migrasi role dan audit relasi sesi-lab
@@ -378,7 +378,7 @@ Konfigurasi profil build tersedia pada `eas.json`.
 - Status pembayaran hanya boleh diperbarui backend setelah callback token, invoice ID, external ID, dan nominal lolos validasi. Pengujian end-to-end tetap memerlukan Firebase Admin, Xendit, dan URL backend publik.
 - Rules dan indexes pada repository baru aktif setelah dideploy ke project Firebase target.
 - Validasi GPS mengurangi input lokasi buruk, tetapi tidak menjamin perangkat bebas dari location spoofing.
-- Model EDOM merupakan baseline penelitian dan belum divalidasi khusus untuk alasan izin praktikum.
+- Model klasifikasi alasan izin (`ai/model-leave-reason.json`) berjalan lokal sebagai informasi pendukung keputusan asisten, sedangkan model EDOM (`ai/model-edom.json`) dipertahankan sebagai baseline kompatibilitas.
 - Pengujian Maps, GPS, notification delivery, dan alur dua akun tetap memerlukan perangkat fisik.
 - Advisory dependency tidak boleh ditangani menggunakan `npm audit fix --force` jika perbaikannya menurunkan versi utama Expo atau Firebase.
 

@@ -25,12 +25,37 @@ type StudentAttendanceItem = {
   topikMateri?: string;
   studentClass?: string;
   statusKehadiran?: string;
+  attendancePunctuality?: string;
+  recordedBy?: string;
   waktuPresensi?: string;
   tanggal?: string;
+  timestamp?: unknown;
   catatan?: string;
   isLate?: boolean;
   lateMinutes?: number;
   distanceMeters?: number;
+};
+
+const isAbsentRecord = (item?: StudentAttendanceItem | null): boolean =>
+  Boolean(
+    item &&
+      (item.statusKehadiran === 'TIDAK_HADIR' ||
+        item.attendancePunctuality === 'ABSENT'),
+  );
+
+const getRecordTimestampMillis = (value: unknown): number => {
+  if (!value) return 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'object') {
+    const candidate = value as { toMillis?: () => number; seconds?: number };
+    if (typeof candidate.toMillis === 'function') return candidate.toMillis();
+    if (typeof candidate.seconds === 'number') return candidate.seconds * 1000;
+  }
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
 };
 
 const ACTIONS = [
@@ -88,6 +113,8 @@ export default function AttendanceTab(): React.JSX.Element {
             ...(docSnap.data() as Omit<StudentAttendanceItem, 'id'>),
           }))
           .sort((a, b) => {
+            const tsDiff = getRecordTimestampMillis(b.timestamp) - getRecordTimestampMillis(a.timestamp);
+            if (tsDiff !== 0) return tsDiff;
             const dateDiff = (b.tanggal || '').localeCompare(a.tanggal || '');
             if (dateDiff !== 0) return dateDiff;
             return (b.waktuPresensi || '').localeCompare(a.waktuPresensi || '');
@@ -183,7 +210,19 @@ export default function AttendanceTab(): React.JSX.Element {
       </View>
 
       {isLoading ? <ActivityIndicator color={tema.accent} style={styles.loading} /> : null}
-      {historyError ? <Text style={styles.errorText}>{historyError}</Text> : null}
+      {historyError ? (
+        <Text
+          style={[
+            styles.errorText,
+            {
+              color: isDark ? '#FCA5A5' : '#991B1B',
+              backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEE2E2',
+            },
+          ]}
+        >
+          {historyError}
+        </Text>
+      ) : null}
 
       {!isLoading && !historyError && visibleHistory.length === 0 ? (
         <EmptyState
@@ -197,7 +236,29 @@ export default function AttendanceTab(): React.JSX.Element {
       ) : null}
 
       {!isLoading && visibleHistory.map((item) => {
-        const isLate = Boolean(item.isLate);
+        const isAbsent = isAbsentRecord(item);
+        const isLate = !isAbsent && Boolean(item.isLate);
+        const pillBg = isAbsent
+          ? (isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEE2E2')
+          : isLate
+            ? (isDark ? 'rgba(245, 158, 11, 0.16)' : '#FEF3C7')
+            : tema.statusHadirSurface;
+        const pillBorder = isAbsent
+          ? (isDark ? 'rgba(248, 113, 113, 0.4)' : '#FECACA')
+          : isLate
+            ? (isDark ? 'rgba(251, 191, 36, 0.4)' : '#F59E0B')
+            : tema.statusHadirBorder;
+        const pillTextColor = isAbsent
+          ? (isDark ? '#F87171' : '#B91C1C')
+          : isLate
+            ? (isDark ? '#FBBF24' : '#B45309')
+            : tema.statusHadir;
+        const pillLabel = isAbsent
+          ? 'TIDAK HADIR'
+          : isLate
+            ? `TERLAMBAT (+${item.lateMinutes || 1}m)`
+            : 'TEPAT WAKTU';
+
         return (
           <TouchableOpacity
             key={item.id}
@@ -218,18 +279,18 @@ export default function AttendanceTab(): React.JSX.Element {
                 style={[
                   styles.punctualityPill,
                   {
-                    backgroundColor: isLate ? '#FEF3C7' : tema.statusHadirSurface,
-                    borderColor: isLate ? '#F59E0B' : tema.statusHadirBorder,
+                    backgroundColor: pillBg,
+                    borderColor: pillBorder,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.punctualityText,
-                    { color: isLate ? '#B45309' : tema.statusHadir },
+                    { color: pillTextColor },
                   ]}
                 >
-                  {isLate ? `TERLAMBAT (+${item.lateMinutes || 1}m)` : 'TEPAT WAKTU'}
+                  {pillLabel}
                 </Text>
               </View>
             </View>
@@ -241,13 +302,26 @@ export default function AttendanceTab(): React.JSX.Element {
               ]}
             >
               <View style={styles.timeBadge}>
-                <Ionicons name="time-outline" size={13} color={tema.textMuted} />
+                <Ionicons
+                  name={isAbsent ? 'close-circle-outline' : 'time-outline'}
+                  size={13}
+                  color={isAbsent ? (isDark ? '#F87171' : '#DC2626') : tema.textMuted}
+                />
                 <Text style={[styles.timeText, { color: tema.textSecondary }]}>
-                  {item.waktuPresensi || '-'}
+                  {item.waktuPresensi || (isAbsent ? 'Tidak Hadir' : '-')}
                 </Text>
               </View>
-              <Text style={[styles.statusTag, { color: isDark ? tema.accentText : tema.statusHadir }]}>
-                {item.statusKehadiran || 'HADIR'}
+              <Text
+                style={[
+                  styles.statusTag,
+                  {
+                    color: isAbsent
+                      ? (isDark ? '#F87171' : '#DC2626')
+                      : (isDark ? tema.accentText : tema.statusHadir),
+                  },
+                ]}
+              >
+                {isAbsent ? 'TIDAK HADIR' : (item.statusKehadiran || 'HADIR')}
               </Text>
             </View>
           </TouchableOpacity>
@@ -303,11 +377,35 @@ export default function AttendanceTab(): React.JSX.Element {
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Status</Text>
-                  <Text style={[styles.detailValue, { color: isDark ? tema.accentText : tema.statusHadir }]}>
-                    {selectedRecord.statusKehadiran || 'HADIR'} (
-                    {selectedRecord.isLate ? `Terlambat +${selectedRecord.lateMinutes || 1} menit` : 'Tepat Waktu'})
+                  <Text
+                    style={[
+                      styles.detailValue,
+                      {
+                        color: isAbsentRecord(selectedRecord)
+                          ? (isDark ? '#F87171' : '#DC2626')
+                          : selectedRecord.isLate
+                            ? (isDark ? '#FBBF24' : '#D97706')
+                            : (isDark ? tema.accentText : tema.statusHadir),
+                      },
+                    ]}
+                  >
+                    {isAbsentRecord(selectedRecord)
+                      ? 'Tidak Hadir (Sesi Selesai)'
+                      : `${selectedRecord.statusKehadiran || 'HADIR'} (${
+                        selectedRecord.isLate
+                          ? `Terlambat +${selectedRecord.lateMinutes || 1} menit`
+                          : 'Tepat Waktu'
+                      })`}
                   </Text>
                 </View>
+                {selectedRecord.catatan ? (
+                  <View style={styles.detailRow}>
+                    <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Catatan</Text>
+                    <Text style={[styles.detailValue, { color: tema.textPrimary }]}>
+                      {selectedRecord.catatan}
+                    </Text>
+                  </View>
+                ) : null}
                 {typeof selectedRecord.distanceMeters === 'number' ? (
                   <View style={styles.detailRow}>
                     <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Jarak ke Lab</Text>
@@ -344,7 +442,7 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
   sectionHint: { fontSize: 12, fontWeight: '600' },
   loading: { marginVertical: spacing.lg },
-  errorText: { color: '#991B1B', backgroundColor: '#FEE2E2', borderRadius: radius.md, padding: spacing.md, fontSize: 12 },
+  errorText: { borderRadius: radius.md, padding: spacing.md, fontSize: 12 },
   historyCard: { borderWidth: 1, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md },
   historyTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
   historyTitleCol: { flex: 1 },
