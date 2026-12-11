@@ -22,6 +22,7 @@ export const AttendanceRecapCard = ({
   // Default eksplisit agar TypeScript memperlakukan kedua prop sebagai opsional
   allAttendances = undefined,
   loading = false,
+  isSelectionPending = false,
   onSelectAttendance = undefined,
 }) => {
   const { tema } = useApp();
@@ -64,8 +65,16 @@ export const AttendanceRecapCard = ({
         </View>
       </View>
 
-      {/* Ringkasan Angka Statistik (Hadir, Tepat Waktu, Terlambat, Tidak Hadir) */}
-      <View style={[styles.statsContainer, { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle }]}>
+      {isSelectionPending ? (
+        <EmptyState
+          iconName="calendar-outline"
+          title="Pilih Sesi Praktikum"
+          description="Pilih sesi praktikum untuk memuat rekap kehadiran live."
+        />
+      ) : (
+        <>
+          {/* Ringkasan Angka Statistik (Hadir, Tepat Waktu, Terlambat, Tidak Hadir) */}
+          <View style={[styles.statsContainer, { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle }]}>
         <View style={styles.statBox}>
           <Text style={[styles.statValue, { color: tema.textPrimary }]}>
             {totalHadir}
@@ -186,6 +195,8 @@ export const AttendanceRecapCard = ({
             );
           })}
         </View>
+      )}
+        </>
       )}
     </View>
   );

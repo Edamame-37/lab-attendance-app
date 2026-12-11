@@ -180,6 +180,8 @@ export default function SessionManagementScreen(): React.JSX.Element {
     displayedSessions.find((s: any) => s.id === selectedSessionId) ||
     displayedSessions.find((s: any) => s.status === 'open' || s.statusSesi === 'DIBUKA') ||
     displayedSessions[0];
+  const isSessionSelectionPending: boolean =
+    Boolean(activeSelectedSession?.id) && selectedSessionId !== activeSelectedSession.id;
 
   // Handler Buat Sesi Baru (SRS-FT-02 & SRS-FT-21)
   const onSubmitCreateSession = async () => {
@@ -480,6 +482,7 @@ export default function SessionManagementScreen(): React.JSX.Element {
                     session={activeSelectedSession}
                     attendances={(selectedSessionId === activeSelectedSession.id ? attendances : []) as any}
                     loading={loading || actionLoading}
+                    isSelectionPending={isSessionSelectionPending}
                   />
 
                   {/* Rincian Ketepatan Waktu Presensi Mahasiswa (SRS-FT-21) */}
