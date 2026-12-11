@@ -1,0 +1,763 @@
+{
+  "info": {
+    "_postman_id": "bf769bfa-0dfd-4c6e-8df5-bef191da5d1a",
+    "name": "VERVE API",
+    "description": "Collection API VERVE — Presensi Praktikum. Impor bersama VERVE_Development.postman_environment.json. Jalankan request login terlebih dahulu untuk menyimpan Firebase ID Token. Request bertanda MUTASI dapat mengubah data Firestore, membuat invoice Xendit, atau mengirim push notification.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Response time di bawah 10 detik', function () {",
+          "  pm.expect(pm.response.responseTime).to.be.below(10000);",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "firebaseAuthBaseUrl",
+      "value": "https://identitytoolkit.googleapis.com/v1"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Pemeriksaan Aman",
+      "description": "Request dalam folder ini tidak mengubah data aplikasi.",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/health",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Memeriksa ketersediaan backend dan provider pembayaran. Tidak memerlukan autentikasi."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Health backend valid', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.ok).to.eql(true);",
+                  "  pm.expect(body.provider).to.eql('xendit-test-mode');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Endpoint Tidak Ditemukan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/tidak-ada",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tidak-ada"
+              ]
+            },
+            "description": "Memverifikasi kontrak error 404 global tanpa mengubah data."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Pesan endpoint tidak ditemukan', function () {",
+                  "  pm.expect(pm.response.json().message).to.eql('Endpoint tidak ditemukan.');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - Autentikasi Firebase",
+      "description": "Login melalui Firebase Identity Toolkit. Token hanya disimpan pada environment Postman aktif.",
+      "item": [
+        {
+          "name": "Login Praktikan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{praktikanEmail}}\",\n  \"password\": \"{{praktikanPassword}}\",\n  \"returnSecureToken\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{firebaseAuthBaseUrl}}/accounts:signInWithPassword?key={{firebaseApiKey}}",
+              "host": [
+                "{{firebaseAuthBaseUrl}}"
+              ],
+              "path": [
+                "accounts:signInWithPassword"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "{{firebaseApiKey}}"
+                }
+              ]
+            },
+            "description": "Login akun Praktikan. Password diisi hanya pada current value environment lokal."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login Praktikan berhasil', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().idToken).to.be.a('string').and.not.empty;",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  pm.environment.set('praktikanIdToken', body.idToken);",
+                  "  pm.environment.set('praktikanUid', body.localId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Asprak / Aslab",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{staffEmail}}\",\n  \"password\": \"{{staffPassword}}\",\n  \"returnSecureToken\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{firebaseAuthBaseUrl}}/accounts:signInWithPassword?key={{firebaseApiKey}}",
+              "host": [
+                "{{firebaseAuthBaseUrl}}"
+              ],
+              "path": [
+                "accounts:signInWithPassword"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "{{firebaseApiKey}}"
+                }
+              ]
+            },
+            "description": "Login akun yang digunakan untuk role Asprak dan Aslab. Otorisasi backend tetap membaca roles dari profil Firestore."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login staf berhasil', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().idToken).to.be.a('string').and.not.empty;",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  pm.environment.set('staffIdToken', body.idToken);",
+                  "  pm.environment.set('staffUid', body.localId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Praktikan",
+      "description": "Endpoint dengan Firebase ID Token Praktikan. Request dalam folder ini dapat mengubah data atau memanggil layanan eksternal.",
+      "item": [
+        {
+          "name": "MUTASI - Catat Presensi Lokasi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{praktikanIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sessionId\": \"{{sessionId}}\",\n  \"location\": {\n    \"latitude\": {{latitude}},\n    \"longitude\": {{longitude}},\n    \"accuracyMeters\": {{accuracyMeters}},\n    \"capturedAt\": {{capturedAt}},\n    \"mocked\": false\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/attendance",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "attendance"
+              ]
+            },
+            "description": "PERINGATAN: membuat dokumen presensi dan dapat membuat denda. Isi sessionId dan koordinat perangkat yang valid sebelum mengirim."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('capturedAt', Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status presensi dikenali', function () {",
+                  "  pm.expect([201, 400, 403, 404, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MUTASI - Buat Invoice Denda",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{praktikanIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fineId\": \"{{fineId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/payments/create",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "create"
+              ]
+            },
+            "description": "PERINGATAN: membuat atau menggunakan ulang invoice Xendit Test Mode dan memperbarui dokumen denda."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status pembuatan invoice dikenali', function () {",
+                  "  pm.expect([200, 201, 400, 403, 404, 409, 500]).to.include(pm.response.code);",
+                  "});",
+                  "if ([200, 201].includes(pm.response.code)) {",
+                  "  const body = pm.response.json();",
+                  "  pm.environment.set('externalId', body.externalId);",
+                  "  pm.environment.set('invoiceId', body.invoiceId);",
+                "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MUTASI - Periksa dan Sinkronkan Status Pembayaran",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{praktikanIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/payments/status/{{externalId}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "status",
+                "{{externalId}}"
+              ]
+            },
+            "description": "PERINGATAN: membaca status dari Xendit dan dapat menyinkronkan status payment_transactions serta fines."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status pemeriksaan pembayaran dikenali', function () {",
+                  "  pm.expect([200, 403, 404, 500, 502]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MUTASI - Notifikasi Pengajuan Izin Baru",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{praktikanIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"new_leave_request\",\n  \"requestId\": \"{{leaveRequestId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/notifications/dispatch",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "dispatch"
+              ]
+            },
+            "description": "PERINGATAN: mengirim remote push notification kepada Asprak terkait."
+          },
+          "response": []
+        },
+        {
+          "name": "MUTASI - Notifikasi Denda Baru",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{praktikanIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"fine_created\",\n  \"fineId\": \"{{fineId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/notifications/dispatch",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "dispatch"
+              ]
+            },
+            "description": "PERINGATAN: mengirim remote push notification kepada pemilik denda."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 - Asprak / Aslab",
+      "description": "Endpoint menggunakan token akun staf. Backend mengambil role aktual dari profil users/{uid} di Firestore.",
+      "item": [
+        {
+          "name": "MUTASI - Assignment Anggota Lab",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberType\": \"students\",\n  \"members\": [\n    {\n      \"email\": \"{{memberEmail}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/labs/{{labId}}/members/assign",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "labs",
+                "{{labId}}",
+                "members",
+                "assign"
+              ]
+            },
+            "description": "PERINGATAN: hanya Aslab; mengubah keanggotaan lab dan assignedLabIds pengguna. memberType menerima students atau asprak."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status assignment dikenali', function () {",
+                  "  pm.expect([200, 400, 401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MUTASI - Transfer Anggota Antar-Lab",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromLabId\": \"{{fromLabId}}\",\n  \"toLabId\": \"{{toLabId}}\",\n  \"memberIdentifier\": \"{{memberEmail}}\",\n  \"memberType\": \"students\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/labs/members/transfer",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "labs",
+                "members",
+                "transfer"
+              ]
+            },
+            "description": "PERINGATAN: hanya Aslab; memindahkan anggota dan memperbarui lab asal, lab tujuan, serta assignedLabIds."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status transfer dikenali', function () {",
+                  "  pm.expect([200, 400, 401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MUTASI - Notifikasi Sesi Dibuka",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"session_opened\",\n  \"sessionId\": \"{{sessionId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/notifications/dispatch",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "dispatch"
+              ]
+            },
+            "description": "PERINGATAN: mengirim push kepada peserta sesi. Pengguna harus ditugaskan pada sesi atau lab tersebut. Ubah type menjadi schedule_changed untuk notifikasi perubahan jadwal."
+          },
+          "response": []
+        },
+        {
+          "name": "MUTASI - Notifikasi Keputusan Izin",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffIdToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"leave_decision\",\n  \"requestId\": \"{{leaveRequestId}}\",\n  \"decision\": \"approved\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/notifications/dispatch",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "dispatch"
+              ]
+            },
+            "description": "PERINGATAN: mengirim push keputusan izin kepada Praktikan. decision menerima approved atau rejected."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 - Integrasi Xendit",
+      "description": "Endpoint callback server-to-server. Jangan jalankan dengan transaksi produksi.",
+      "item": [
+        {
+          "name": "MUTASI - Webhook Pembayaran",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-callback-token",
+                "value": "{{xenditWebhookToken}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"external_id\": \"{{externalId}}\",\n  \"id\": \"{{invoiceId}}\",\n  \"status\": \"PAID\",\n  \"amount\": {{paymentAmount}},\n  \"payment_method\": \"BANK_TRANSFER\",\n  \"payment_channel\": \"BCA\",\n  \"paid_at\": \"{{$isoTimestamp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/payments/webhook",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "webhook"
+              ]
+            },
+            "description": "PERINGATAN: menyinkronkan status transaksi dan denda. Token callback harus disimpan hanya di environment lokal atau Postman Vault."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status webhook dikenali', function () {",
+                  "  pm.expect([200, 400, 401, 404, 500]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
