@@ -22,7 +22,8 @@ const getMemberIdentifier = (member) => member.uid || member.nomorInduk;
 
 export default function LabTransferScreen() {
   const router = useRouter();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const { user } = useAuth();
   const [transferType, setTransferType] = useState('students');
   const [labs, setLabs] = useState([]);
@@ -160,7 +161,7 @@ export default function LabTransferScreen() {
             accessibilityRole="radio"
             accessibilityState={{ selected }}
           >
-            <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={18} color={selected ? tema.accent : tema.textMuted} />
+            <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={18} color={selected ? accentFg : tema.textMuted} />
             <View style={styles.optionText}>
               <Text style={[styles.optionTitle, { color: tema.textPrimary }]}>{lab.name}</Text>
               <Text style={[styles.optionSubtitle, { color: tema.textSecondary }]}>{lab.code} · {lab.courseCode || 'Tanpa mata kuliah'}</Text>
@@ -190,7 +191,7 @@ export default function LabTransferScreen() {
       />
 
       <View style={[styles.notice, { backgroundColor: tema.accentSurface, borderColor: tema.accent }]}>
-        <Ionicons name="information-circle-outline" size={20} color={tema.accent} />
+        <Ionicons name="information-circle-outline" size={20} color={accentFg} />
         <Text style={[styles.noticeText, { color: tema.accentText }]}>Transfer hanya mengubah distribusi anggota laboratorium. Jadwal dan sesi praktikum tidak dipindahkan.</Text>
       </View>
 
@@ -227,7 +228,7 @@ export default function LabTransferScreen() {
                       accessibilityRole="radio"
                       accessibilityState={{ selected }}
                     >
-                      <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={18} color={selected ? tema.accent : tema.textMuted} />
+                      <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={18} color={selected ? accentFg : tema.textMuted} />
                       <View style={styles.optionText}>
                         <Text style={[styles.optionTitle, { color: tema.textPrimary }]}>{member.nama}</Text>
                         <Text style={[styles.optionSubtitle, { color: tema.textSecondary }]}>

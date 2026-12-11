@@ -54,7 +54,8 @@ const resolveSessionStatus = (session?: FirestoreSession | null): StatusSesi =>
   resolveEffectiveSessionStatus(session);
 
 export const RekapPresensiView: React.FC = () => {
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const { role, user, userProfile } = useAuth();
   const currentUid = user?.uid || '';
   const currentUserClass = userProfile?.kelas || '';
@@ -82,7 +83,7 @@ export const RekapPresensiView: React.FC = () => {
           return currentId;
         }
         const openSession = scopedSessions.find(
-          (session) => session.status === 'open' || session.statusSesi === 'DIBUKA',
+          (session) => resolveSessionStatus(session) === 'DIBUKA',
         );
         return openSession?.id || scopedSessions[0]?.id || '';
       });
@@ -180,6 +181,7 @@ export const RekapPresensiView: React.FC = () => {
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected }}
               onPress={() => {
+                if (session.id === selectedSessionId) return;
                 setLoadingAttendances(true);
                 setSelectedSessionId(session.id);
               }}
@@ -328,7 +330,7 @@ export const RekapPresensiView: React.FC = () => {
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: tema.textSecondary }]}>Waktu Presensi</Text>
-                  <Text style={[styles.detailValue, { color: tema.accent }]}>
+                  <Text style={[styles.detailValue, { color: accentFg }]}>
                     {selectedAttendance.waktuPresensi || '-'}
                   </Text>
                 </View>

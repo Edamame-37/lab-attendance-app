@@ -2,6 +2,7 @@
  * Service notifikasi perangkat untuk permission, Android channel, local notification,
  * Expo Push Token, listener interaksi, dan registrasi token privat pada Firestore.
  */
+import { isRunningInExpoGo } from 'expo';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import * as Device from 'expo-device';
@@ -24,6 +25,20 @@ const RECENT_NOTIF_TTL_MS = 12_000;
 const recentNotificationEvents = new Map();
 
 let isAndroidChannelReady = false;
+
+/**
+ * Mendeteksi runtime Expo Go di Android (SDK 53+ menghapus dukungan remote push token di Expo Go).
+ * Menggunakan `isRunningInExpoGo()` resmi dari `expo` dengan fallback `Constants.appOwnership`.
+ *
+ * @returns {boolean}
+ */
+export const isAndroidExpoGoRuntime = () => {
+  if (Platform.OS !== 'android') return false;
+  if (typeof isRunningInExpoGo === 'function' && isRunningInExpoGo()) {
+    return true;
+  }
+  return Constants?.appOwnership === 'expo';
+};
 
 /**
  * Mencatat eventKey notifikasi yang baru saja tampil (mis. dari Remote Push foreground)
@@ -90,7 +105,7 @@ export const ensureNotificationChannel = async () => {
       description: 'Pembukaan sesi, perubahan jadwal, keputusan izin, dan status denda praktikum.',
       importance: AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#047857',
+      lightColor: '#0E6B47',
     });
     isAndroidChannelReady = true;
     return true;
@@ -189,6 +204,15 @@ export const registerForPushNotifications = async () => {
       return {
         success: false,
         message: permissionResult.message,
+        token: null,
+      };
+    }
+
+    if (isAndroidExpoGoRuntime()) {
+      return {
+        success: false,
+        message:
+          'Push token remote memerlukan development build (tidak didukung di Expo Go Android SDK 53+); notifikasi lokal tetap aktif.',
         token: null,
       };
     }
@@ -618,14 +642,27 @@ const saveUserPushToken = async (uid, token) => {
 };
 
 export const addPushTokenChangeListener = (uid) => {
-  if (!uid || Platform.OS === 'web' || typeof Notifications.addPushTokenListener !== 'function') {
+  if (
+    !uid ||
+    Platform.OS === 'web' ||
+    isAndroidExpoGoRuntime() ||
+    typeof Notifications.addPushTokenListener !== 'function'
+  ) {
     return { remove: () => {} };
   }
-  return Notifications.addPushTokenListener((token) => {
-    void saveUserPushToken(uid, token?.data).catch((error) => {
-      console.warn('[notificationService] Gagal menyinkronkan perubahan push token:', error);
+  try {
+    return Notifications.addPushTokenListener((token) => {
+      void saveUserPushToken(uid, token?.data).catch((error) => {
+        console.warn('[notificationService] Gagal menyinkronkan perubahan push token:', error);
+      });
     });
-  });
+  } catch (error) {
+    console.warn(
+      '[notificationService] Listener perubahan push token tidak tersedia pada runtime ini:',
+      error?.message || error,
+    );
+    return { remove: () => {} };
+  }
 };
 
 /**

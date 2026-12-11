@@ -18,6 +18,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -28,6 +29,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
+import { BrandLogo } from '../../components/common/BrandLogo';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import {
   FineFinanceSummaryCard,
@@ -35,6 +37,7 @@ import {
   LabStatusCard,
 } from '../../components/aslab/LabActivitySummaryCard';
 import { useApp } from '../../context/AppContext';
+import { radius, spacing } from '../../theme';
 import { buildAslabDashboardMetrics } from '../../services/aslabDashboardService';
 import {
   subscribeDashboardAttendances,
@@ -51,7 +54,8 @@ const PERIOD_OPTIONS = [
 
 export default function AslabDashboardScreen() {
   const router = useRouter();
-  const { tema } = useApp();
+  const { tema, modeTema, toggleModeTema } = useApp();
+  const isDark = modeTema === 'dark';
 
   const [period, setPeriod] = useState('hari');
   const [labs, setLabs] = useState([]);
@@ -142,28 +146,63 @@ export default function AslabDashboardScreen() {
 
   return (
     <ScreenContainer showHeader={false}>
-      {/* Top Header Bar Dashboard Aslab */}
+      {/* Top Header Bar Dashboard Aslab (Tanpa Tombol Melayang) */}
       <View style={styles.topHeader}>
         <TouchableOpacity
           style={[styles.backBtn, { borderColor: tema.border, backgroundColor: tema.surface }]}
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Kembali"
         >
-          <Ionicons name="arrow-back" size={20} color={tema.textPrimary} />
+          <Ionicons name="arrow-back" size={19} color={tema.textPrimary} />
         </TouchableOpacity>
 
         <View style={styles.topHeaderTitleCol}>
           <Text style={[styles.screenTitle, { color: tema.textPrimary }]}>
             Dashboard Aslab
           </Text>
-          <Text style={[styles.screenSubtitle, { color: tema.textSecondary }]}>
-            Monitoring Keberlangsungan Lab & Keuangan Denda (SRS-FT-19)
+          <Text style={[styles.screenSubtitle, { color: tema.textSecondary }]} numberOfLines={1}>
+            Monitoring Lab & Keuangan Denda
           </Text>
         </View>
 
-        <View style={[styles.roleBadge, { backgroundColor: '#DBEAFE' }]}>
-          <Ionicons name="shield-checkmark" size={13} color="#2563EB" />
-          <Text style={styles.roleBadgeText}>ASLAB</Text>
+        <View style={styles.headerRightActions}>
+          <View style={[styles.roleBadge, { backgroundColor: tema.accentSurface }]}>
+            <Ionicons
+              name="shield-checkmark"
+              size={12}
+              color={isDark ? tema.accentText : '#0E6B47'}
+            />
+            <Text style={[styles.roleBadgeText, { color: isDark ? tema.accentText : '#0E6B47' }]}>
+              ASLAB
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.utilityBtn, { backgroundColor: tema.surface, borderColor: tema.border }]}
+            onPress={toggleModeTema}
+            accessibilityRole="button"
+            accessibilityLabel={isDark ? 'Aktifkan tema terang' : 'Aktifkan tema gelap'}
+          >
+            <Ionicons
+              name={isDark ? 'sunny-outline' : 'moon-outline'}
+              size={17}
+              color={isDark ? '#F8FAFC' : tema.textSecondary}
+            />
+          </TouchableOpacity>
+
+          <View
+            style={[
+              styles.brandLogoBox,
+              {
+                backgroundColor: isDark ? '#0B3B2B' : '#FFFFFF',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : tema.border,
+              },
+            ]}
+          >
+            <BrandLogo size={24} mode={modeTema} accessibilityLabel="Logo VERVE" />
+          </View>
         </View>
       </View>
 
@@ -172,38 +211,87 @@ export default function AslabDashboardScreen() {
         contentContainerStyle={styles.scrollContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[tema.accent]} />}
       >
-        {/* PINTASAN CEPAT ASLAB (BLOK 6 WAJIB) */}
-        <View style={[styles.quickActionsCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
+        {/* PINTASAN CEPAT ASLAB (BLOK 6 WAJIB — BENTO OPERATIONAL BAR) */}
+        <View
+          style={[
+            styles.quickActionsCard,
+            tema.cardShadow,
+            { backgroundColor: tema.surface, borderColor: tema.border },
+          ]}
+        >
           <Text style={[styles.sectionHeading, { color: tema.textPrimary }]}>
             Pintasan Aksi Laboratorium
           </Text>
           <View style={styles.quickActionsRow}>
             <TouchableOpacity
-              style={[styles.quickActionBtn, { backgroundColor: tema.accent }]}
+              style={[
+                styles.quickActionBtn,
+                { backgroundColor: '#0E6B47', borderColor: '#0E6B47' },
+              ]}
               onPress={() => router.push('/lokasi-lab')}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
             >
               <Ionicons name="location-outline" size={16} color="#FFFFFF" />
-              <Text style={styles.quickActionText}>Kelola Lab</Text>
+              <Text style={[styles.quickActionText, { color: '#FFFFFF' }]}>Kelola Lab</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.quickActionBtn, { backgroundColor: '#2563EB' }]}
+            <Pressable
+              style={({ pressed }) => [
+                styles.quickActionBtn,
+                {
+                  backgroundColor: pressed ? '#0E6B47' : tema.surfaceRaised,
+                  borderColor: pressed ? '#0E6B47' : tema.border,
+                },
+              ]}
               onPress={() => router.push('/bulk-insert')}
-              activeOpacity={0.8}
             >
-              <Ionicons name="documents-outline" size={16} color="#FFFFFF" />
-              <Text style={styles.quickActionText}>Bulk Insert</Text>
-            </TouchableOpacity>
+              {({ pressed }) => (
+                <>
+                  <Ionicons
+                    name="documents-outline"
+                    size={16}
+                    color={pressed ? '#FFFFFF' : isDark ? tema.accentText : '#0E6B47'}
+                  />
+                  <Text
+                    style={[
+                      styles.quickActionText,
+                      { color: pressed ? '#FFFFFF' : tema.textPrimary },
+                    ]}
+                  >
+                    Bulk Insert
+                  </Text>
+                </>
+              )}
+            </Pressable>
 
-            <TouchableOpacity
-              style={[styles.quickActionBtn, { backgroundColor: '#7C3AED' }]}
+            <Pressable
+              style={({ pressed }) => [
+                styles.quickActionBtn,
+                {
+                  backgroundColor: pressed ? '#0E6B47' : tema.surfaceRaised,
+                  borderColor: pressed ? '#0E6B47' : tema.border,
+                },
+              ]}
               onPress={() => router.push('/transfer-lab')}
-              activeOpacity={0.8}
             >
-              <Ionicons name="swap-horizontal-outline" size={16} color="#FFFFFF" />
-              <Text style={styles.quickActionText}>Transfer Lab</Text>
-            </TouchableOpacity>
+              {({ pressed }) => (
+                <>
+                  <Ionicons
+                    name="swap-horizontal-outline"
+                    size={16}
+                    color={pressed ? '#FFFFFF' : isDark ? tema.accentText : '#0E6B47'}
+                  />
+                  <Text
+                    style={[
+                      styles.quickActionText,
+                      { color: pressed ? '#FFFFFF' : tema.textPrimary },
+                    ]}
+                  >
+                    Transfer Lab
+                  </Text>
+                </>
+              )}
+            </Pressable>
           </View>
         </View>
 
@@ -244,7 +332,13 @@ export default function AslabDashboardScreen() {
 
             {/* DAFTAR TRANSAKSI DENDA TERFILTER PERIODE */}
             {metrics.fineHistory.length > 0 && (
-              <View style={[styles.sectionCard, { backgroundColor: tema.surface, borderColor: tema.border }]}>
+              <View
+                style={[
+                  styles.sectionCard,
+                  tema.cardShadow,
+                  { backgroundColor: tema.surface, borderColor: tema.border },
+                ]}
+              >
                 <View style={styles.cardHeaderRow}>
                   <Text style={[styles.cardHeaderTitle, { color: tema.textPrimary }]}>
                     Daftar Tagihan Denda ({metrics.fineHistory.length})
@@ -256,8 +350,7 @@ export default function AslabDashboardScreen() {
                 {metrics.fineHistory.map((item, idx) => {
                   const isSuccess = item.paymentStatus === 'success';
                   const isFailed = item.paymentStatus === 'failed';
-                  const pillBg = isSuccess ? '#DCFCE7' : isFailed ? '#FEE2E2' : '#FEF3C7';
-                  const pillColor = isSuccess ? '#16A34A' : isFailed ? '#DC2626' : '#D97706';
+                  const dotColor = isSuccess ? '#10B981' : isFailed ? '#EF4444' : '#F59E0B';
 
                   return (
                     <View
@@ -280,8 +373,14 @@ export default function AslabDashboardScreen() {
                         <Text style={[styles.transAmount, { color: tema.textPrimary }]}>
                           Rp {Number(item.amount || 0).toLocaleString('id-ID')}
                         </Text>
-                        <View style={[styles.transPill, { backgroundColor: pillBg }]}>
-                          <Text style={[styles.transPillText, { color: pillColor }]}>
+                        <View
+                          style={[
+                            styles.transPill,
+                            { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle },
+                          ]}
+                        >
+                          <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
+                          <Text style={[styles.transPillText, { color: tema.textSecondary }]}>
                             {String(item.paymentStatus || 'pending').toUpperCase()}
                           </Text>
                         </View>
@@ -299,7 +398,12 @@ export default function AslabDashboardScreen() {
                   Status Kegiatan Laboratorium ({metrics.labStatuses.length})
                 </Text>
                 <TouchableOpacity onPress={() => router.push('/lokasi-lab')}>
-                  <Text style={[styles.sectionActionText, { color: tema.accent }]}>
+                  <Text
+                    style={[
+                      styles.sectionActionText,
+                      { color: isDark ? tema.accentText : '#0E6B47' },
+                    ]}
+                  >
                     Kelola
                   </Text>
                 </TouchableOpacity>
@@ -347,37 +451,82 @@ export default function AslabDashboardScreen() {
                   {metrics.ongoingSessions.map((session) => (
                     <View
                       key={session.id}
-                      style={[styles.activeSessionCard, { backgroundColor: tema.surface, borderColor: '#10B981' }]}
+                      style={[
+                        styles.activeSessionCard,
+                        tema.cardShadow,
+                        { backgroundColor: tema.surface, borderColor: '#0E6B47' },
+                      ]}
                     >
                       <View style={styles.activeSessionBadge}>
                         <View style={styles.livePulse} />
-                        <Text style={styles.activeSessionBadgeText}>SEDANG BERLANGSUNG</Text>
+                        <Text
+                          style={[
+                            styles.activeSessionBadgeText,
+                            { color: isDark ? tema.accentText : '#0E6B47' },
+                          ]}
+                        >
+                          SEDANG BERLANGSUNG
+                        </Text>
                       </View>
                       <Text style={[styles.activeSessionTitle, { color: tema.textPrimary }]}>
                         {session.namaPraktikum}
                       </Text>
-                      <Text style={[styles.activeSessionSub, { color: tema.textSecondary }]}>
-                        {session.ruangLab} · {session.kelas} · {session.hari}, {session.jamMulai} - {session.jamSelesai} WIB
-                      </Text>
+                      <View
+                        style={[
+                          styles.nestedMetaBox,
+                          { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle },
+                        ]}
+                      >
+                        <Text style={[styles.activeSessionSub, { color: tema.textSecondary }]}>
+                          {session.ruangLab} · {session.kelas} · {session.hari}, {session.jamMulai} - {session.jamSelesai} WIB
+                        </Text>
+                      </View>
                     </View>
                   ))}
 
                   {metrics.upcomingSessions.map((session) => (
                     <View
                       key={session.id}
-                      style={[styles.upcomingSessionCard, { backgroundColor: tema.surface, borderColor: tema.border }]}
+                      style={[
+                        styles.upcomingSessionCard,
+                        tema.cardShadow,
+                        { backgroundColor: tema.surface, borderColor: tema.border },
+                      ]}
                     >
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <View style={styles.upcomingHeaderRow}>
                         <Text style={[styles.upcomingSessionTitle, { color: tema.textPrimary }]}>
                           {session.namaPraktikum}
                         </Text>
-                        <View style={[styles.scheduledPill, { backgroundColor: '#FEF3C7' }]}>
-                          <Text style={styles.scheduledPillText}>TERJADWAL</Text>
+                        <View
+                          style={[
+                            styles.scheduledPill,
+                            {
+                              backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
+                              borderColor: isDark ? 'rgba(245, 158, 11, 0.35)' : '#FDE68A',
+                            },
+                          ]}
+                        >
+                          <View style={[styles.statusDot, { backgroundColor: '#F59E0B' }]} />
+                          <Text
+                            style={[
+                              styles.scheduledPillText,
+                              { color: isDark ? '#FBBF24' : '#B45309' },
+                            ]}
+                          >
+                            TERJADWAL
+                          </Text>
                         </View>
                       </View>
-                      <Text style={[styles.upcomingSessionSub, { color: tema.textSecondary }]}>
-                        {session.ruangLab} · {session.kelas} · {session.hari}, {session.jamMulai} - {session.jamSelesai} WIB
-                      </Text>
+                      <View
+                        style={[
+                          styles.nestedMetaBox,
+                          { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle },
+                        ]}
+                      >
+                        <Text style={[styles.upcomingSessionSub, { color: tema.textSecondary }]}>
+                          {session.ruangLab} · {session.kelas} · {session.hari}, {session.jamMulai} - {session.jamSelesai} WIB
+                        </Text>
+                      </View>
                     </View>
                   ))}
                 </>
@@ -409,9 +558,13 @@ export default function AslabDashboardScreen() {
                 metrics.activityHistory.map((session) => (
                   <View
                     key={session.id}
-                    style={[styles.historyCard, { backgroundColor: tema.surface, borderColor: tema.border }]}
+                    style={[
+                      styles.historyCard,
+                      tema.cardShadow,
+                      { backgroundColor: tema.surface, borderColor: tema.border },
+                    ]}
                   >
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.historyTitle, { color: tema.textPrimary }]}>
                           {session.namaPraktikum}
@@ -420,8 +573,16 @@ export default function AslabDashboardScreen() {
                           {session.ruangLab} · Kelas {session.kelas}
                         </Text>
                       </View>
-                      <View style={[styles.completedBadge, { backgroundColor: '#E0E7FF' }]}>
-                        <Text style={styles.completedBadgeText}>SELESAI</Text>
+                      <View
+                        style={[
+                          styles.completedBadge,
+                          { backgroundColor: tema.surfaceRaised, borderColor: tema.borderSubtle },
+                        ]}
+                      >
+                        <View style={[styles.statusDot, { backgroundColor: tema.textMuted }]} />
+                        <Text style={[styles.completedBadgeText, { color: tema.textSecondary }]}>
+                          SELESAI
+                        </Text>
                       </View>
                     </View>
                     <View style={[styles.historyFooter, { borderTopColor: tema.borderSubtle }]}>
@@ -447,14 +608,14 @@ const styles = StyleSheet.create({
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
+    gap: 10,
+    paddingVertical: 8,
     marginBottom: 8,
   },
   backBtn: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: radius.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -463,56 +624,81 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   screenTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
+    letterSpacing: -0.4,
   },
   screenSubtitle: {
-    fontSize: 11,
-    marginTop: 2,
+    fontSize: 12,
+    marginTop: 1,
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   roleBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: radius.full,
   },
   roleBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#1E40AF',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+  },
+  utilityBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandLogoBox: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 4,
   },
   scrollContent: {
     paddingBottom: 40,
-    gap: 12,
+    gap: spacing.md,
   },
   quickActionsCard: {
     borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-    gap: 10,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.md,
   },
   sectionHeading: {
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   quickActionsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: spacing.sm,
   },
   quickActionBtn: {
     flex: 1,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 10,
-    borderRadius: 8,
+    paddingHorizontal: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
   quickActionText: {
-    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -520,7 +706,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   filterLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
   loadingContainer: {
@@ -533,7 +719,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   sectionWrap: {
-    gap: 8,
+    gap: spacing.md,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -545,30 +731,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   periodIndicator: {
-    fontSize: 11,
+    fontSize: 12,
   },
   emptyCard: {
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 18,
+    borderRadius: radius.xl,
+    padding: spacing.xl,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   emptyCardTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
   },
   emptyCardSub: {
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
-    lineHeight: 16,
+    lineHeight: 17,
   },
   activeSessionCard: {
     borderWidth: 1.5,
-    borderRadius: 12,
-    padding: 12,
-    gap: 6,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.sm,
   },
   activeSessionBadge: {
     flexDirection: 'row',
@@ -576,84 +762,102 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   livePulse: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 7,
+    height: 7,
+    borderRadius: radius.full,
     backgroundColor: '#10B981',
   },
   activeSessionBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#059669',
   },
   activeSessionTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
+  nestedMetaBox: {
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+  },
   activeSessionSub: {
-    fontSize: 11,
+    fontSize: 12,
   },
   upcomingSessionCard: {
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    gap: 6,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  upcomingHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
   },
   upcomingSessionTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
+    flex: 1,
   },
   upcomingSessionSub: {
-    fontSize: 11,
+    fontSize: 12,
   },
   scheduledPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
   scheduledPillText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
-    color: '#D97706',
   },
   historyCard: {
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    gap: 8,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.sm,
   },
   historyTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
   },
   historySub: {
-    fontSize: 11,
+    fontSize: 12,
+    marginTop: 2,
   },
   completedBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
   completedBadgeText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
-    color: '#4338CA',
   },
   historyFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     borderTopWidth: 1,
-    paddingTop: 6,
+    paddingTop: 8,
   },
   historyFooterText: {
-    fontSize: 10,
+    fontSize: 11,
   },
   sectionCard: {
     borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-    gap: 8,
-    marginBottom: 10,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.sm,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -662,17 +866,17 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   cardHeaderTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
   },
   cardHeaderBadge: {
-    fontSize: 11,
+    fontSize: 12,
   },
   transactionRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     gap: 8,
   },
@@ -681,17 +885,27 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   transSessionMeta: {
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
   transAmount: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radius.full,
   },
   transPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
   transPillText: {
     fontSize: 9,

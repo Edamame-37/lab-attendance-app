@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -35,20 +35,28 @@ const formatLeaveStatusLabel = (status) => {
 
 export const LeaveRequestScreen = ({ navigation, route }) => {
   const { user, userProfile } = useAuth();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const accentFg = modeTema === 'dark' ? tema.accentText : tema.accent;
   const router = useRouter();
 
   const requestedSessionId = route?.params?.session?.id || '';
   const userClass = userProfile?.kelas || '';
 
-  const [sessions, setSessions] = useState([]);
+  const [rawSessions, setRawSessions] = useState([]);
   const [studentLeaves, setStudentLeaves] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(
     requestedSessionId
   );
   const [reason, setReason] = useState('');
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  // Ticker 30 detik agar sesi yang sudah melewati jadwalSelesaiAt otomatis tidak dapat dipilih
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Memantau pengajuan izin milik praktikan secara real-time untuk menandai sesi yang sudah pernah diajukan
   useEffect(() => {
@@ -70,35 +78,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
   useEffect(() => {
     const unsubscribe = subscribeToSessions(
       (data) => {
-        // Saring hanya sesi terbuka yang terbagi/terdaftar untuk praktikan aktif (mendukung 7 kelas acak)
-        const activeSessions = data.filter(
-          (item) =>
-            isSessionOpenForAttendance(item) &&
-            isStudentEnrolledInSession(item, user?.uid, userClass)
-        );
-
-        setSessions(activeSessions);
-
-        setSelectedSessionId((currentId) => {
-          if (
-            requestedSessionId &&
-            activeSessions.some(
-              (item) => item.id === requestedSessionId
-            )
-          ) {
-            return requestedSessionId;
-          }
-
-          if (
-            currentId &&
-            activeSessions.some((item) => item.id === currentId)
-          ) {
-            return currentId;
-          }
-
-          return '';
-        });
-
+        setRawSessions(data);
         setLoadingSessions(false);
       },
       (error) => {
@@ -114,10 +94,37 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
     );
 
     return () => unsubscribe();
-  }, [requestedSessionId, user?.uid, userClass]);
+  }, [user?.uid]);
+
+  // Saring hanya sesi terbuka yang terbagi/terdaftar untuk praktikan aktif (mendukung 7 kelas acak)
+  const sessions = useMemo(
+    () =>
+      rawSessions.filter(
+        (item) =>
+          isSessionOpenForAttendance(item, nowTick) &&
+          isStudentEnrolledInSession(item, user?.uid, userClass)
+      ),
+    [rawSessions, nowTick, user?.uid, userClass]
+  );
+
+  const effectiveSelectedSessionId = useMemo(() => {
+    if (
+      selectedSessionId &&
+      sessions.some((item) => item.id === selectedSessionId)
+    ) {
+      return selectedSessionId;
+    }
+    if (
+      requestedSessionId &&
+      sessions.some((item) => item.id === requestedSessionId)
+    ) {
+      return requestedSessionId;
+    }
+    return '';
+  }, [selectedSessionId, requestedSessionId, sessions]);
 
   const selectedSession = sessions.find(
-    (item) => item.id === selectedSessionId
+    (item) => item.id === effectiveSelectedSessionId
   );
   const existingLeaveForSelected = selectedSession
     ? activeStudentLeaves.find((leave) => leave.sessionId === selectedSession.id) || null
@@ -134,23 +141,31 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
   const handleSubmit = async () => {
     const trimmedReason = reason.trim();
 
-    if (!user?.uid || !userProfile) {
+    if (!user?.uid || !userProfile?.nama || !userProfile?.nomorInduk) {
       Alert.alert('Profil Tidak Tersedia', 'Silakan login kembali.');
-      return;
-    }
-
-    if (!userClass) {
-      Alert.alert(
-        'Kelas Tidak Tersedia',
-        'Data kelas pada profil Praktikan belum tersedia.'
-      );
       return;
     }
 
     if (!selectedSession) {
       Alert.alert(
         'Sesi Belum Dipilih',
-        'Pilih sesi praktikum yang sesuai dengan kelasmu.'
+        'Pilih sesi praktikum yang sedang dibuka dan terdaftar untuk akunmu.'
+      );
+      return;
+    }
+
+    if (!isSessionOpenForAttendance(selectedSession)) {
+      Alert.alert(
+        'Sesi Sudah Ditutup',
+        'Sesi praktikum yang dipilih sudah berakhir atau ditutup oleh Asisten.'
+      );
+      return;
+    }
+
+    if (!selectedSession.labId) {
+      Alert.alert(
+        'Laboratorium Belum Dikonfigurasi',
+        'Sesi praktikum ini belum terhubung ke laboratorium. Silakan hubungi Asisten.'
       );
       return;
     }
@@ -318,7 +333,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             <Ionicons
               name="calendar-outline"
               size={19}
-              color={tema.accent}
+              color={accentFg}
             />
             <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>
               Pilih Sesi Praktikum
@@ -346,10 +361,21 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
                 item.name ||
                 'Sesi Praktikum';
 
-              const isSelected = selectedSessionId === item.id;
+              const isSelected = effectiveSelectedSessionId === item.id;
               const existingLeave = activeStudentLeaves.find(
                 (leave) => leave.sessionId === item.id
               );
+              const scheduleSummary = [
+                item.kelas || 'Kelas tidak tersedia',
+                item.pertemuanKe
+                  ? `P${item.pertemuanKe}/${item.totalPertemuan || 12}`
+                  : null,
+                item.hari && item.jamMulai
+                  ? `${item.hari} ${item.jamMulai}–${item.jamSelesai || '-'}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ');
 
               return (
                 <TouchableOpacity
@@ -389,7 +415,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
                         { color: tema.textSecondary },
                       ]}
                     >
-                      {item.kelas || 'Kelas tidak tersedia'}
+                      {scheduleSummary}
                       {existingLeave
                         ? ` · Sudah mengajukan izin (${formatLeaveStatusLabel(existingLeave.status)})`
                         : ''}
@@ -403,7 +429,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
                         : 'ellipse-outline'
                     }
                     size={21}
-                    color={isSelected ? tema.accent : tema.textMuted}
+                    color={isSelected ? accentFg : tema.textMuted}
                   />
                 </TouchableOpacity>
               );
@@ -424,7 +450,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
             <Ionicons
               name="create-outline"
               size={19}
-              color={tema.accent}
+              color={accentFg}
             />
             <Text style={[styles.sectionTitle, { color: tema.textPrimary }]}>
               Alasan Ketidakhadiran
@@ -472,7 +498,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
           <Ionicons
             name="information-circle-outline"
             size={20}
-            color={tema.accent}
+            color={accentFg}
           />
           <Text style={[styles.noticeText, { color: tema.accentText }]}>
             Pengajuan akan dianalisis oleh AI sebagai informasi pendukung
@@ -491,7 +517,7 @@ export const LeaveRequestScreen = ({ navigation, route }) => {
               },
             ]}
           >
-            <Ionicons name="checkmark-circle-outline" size={20} color={tema.accent} />
+            <Ionicons name="checkmark-circle-outline" size={20} color={accentFg} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.alreadySubmittedTitle, { color: tema.accentText }]}>
                 Kamu sudah mengajukan izin untuk sesi ini

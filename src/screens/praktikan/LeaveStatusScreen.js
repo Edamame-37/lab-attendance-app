@@ -15,6 +15,13 @@ import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { subscribeStudentLeaveRequests } from '../../services/permissionService';
 import { AIBadge } from '../../components/common/AIBadge';
+import { EmptyState } from '../../components/common/EmptyState';
+
+const formatDate = (timestamp) => {
+  if (!timestamp) return '';
+  const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('id-ID');
+};
 
 const getStatusBadge = (status, tema) => {
   switch (status) {
@@ -41,11 +48,13 @@ const getStatusBadge = (status, tema) => {
 
 export const LeaveStatusScreen = () => {
   const { user } = useAuth();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const isDark = modeTema === 'dark';
   const router = useRouter();
 
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(Boolean(user?.uid));
+  const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
     if (!user?.uid) {
@@ -56,10 +65,15 @@ export const LeaveStatusScreen = () => {
       user.uid,
       (data) => {
         setRequests(data);
+        setErrorMessage('');
         setLoading(false);
       },
       (error) => {
         console.error('Gagal memuat pengajuan:', error);
+        setErrorMessage(
+          error?.message ||
+            'Riwayat pengajuan izin tidak dapat dimuat. Periksa koneksi internet Anda.'
+        );
         setLoading(false);
       }
     );
@@ -122,12 +136,27 @@ export const LeaveStatusScreen = () => {
             Pengajuan sedang menunggu verifikasi Asisten.
           </Text>
         ) : (
-          <Text style={[
-            styles.reviewerInfo,
-            { color: tema.statusHadir },
-          ]}>
-            Diputuskan oleh: {item.reviewedBy || '-'}
-          </Text>
+          <View style={styles.decisionFooter}>
+            {item.status === 'approved' ? (
+              <Text style={[styles.excusedInfo, { color: tema.accentText }]}>
+                Tidak Hadir dengan Izin — Bebas denda keterlambatan.
+              </Text>
+            ) : null}
+            <Text
+              style={[
+                styles.reviewerInfo,
+                {
+                  color:
+                    item.status === 'rejected'
+                      ? (isDark ? '#F87171' : '#DC2626')
+                      : tema.statusHadir,
+                },
+              ]}
+            >
+              Diputuskan oleh: {item.reviewedBy || '-'}
+              {formatDate(item.reviewedAt) ? ` · ${formatDate(item.reviewedAt)}` : ''}
+            </Text>
+          </View>
         )}
       </View>
     );
@@ -194,6 +223,27 @@ export const LeaveStatusScreen = () => {
       <View style={[styles.container, { backgroundColor: tema.canvas }]}>
         {header}
 
+        {errorMessage ? (
+          <View
+            style={[
+              styles.errorBanner,
+              {
+                backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : 'rgba(220, 38, 38, 0.1)',
+                borderColor: isDark ? 'rgba(248, 113, 113, 0.45)' : '#DC2626',
+              },
+            ]}
+          >
+            <Ionicons
+              name="alert-circle-outline"
+              size={18}
+              color={isDark ? '#F87171' : '#DC2626'}
+            />
+            <Text style={[styles.errorText, { color: isDark ? '#FCA5A5' : '#DC2626' }]}>
+              {errorMessage}
+            </Text>
+          </View>
+        ) : null}
+
         <FlatList
           data={requests}
           keyExtractor={(item) => item.id}
@@ -201,19 +251,13 @@ export const LeaveStatusScreen = () => {
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <Ionicons
-                name="document-text-outline"
-                size={34}
-                color={tema.textMuted}
+            !errorMessage ? (
+              <EmptyState
+                iconName="document-text-outline"
+                title="Belum Ada Riwayat Izin"
+                description="Pengajuan izin yang Anda kirim akan muncul secara real-time di sini beserta kategori AI dan keputusan Asisten."
               />
-              <Text style={[
-                styles.emptyText,
-                { color: tema.textMuted },
-              ]}>
-                Belum ada riwayat pengajuan izin.
-              </Text>
-            </View>
+            ) : null
           }
         />
       </View>
@@ -316,18 +360,31 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 8,
   },
+  decisionFooter: {
+    marginTop: 8,
+    gap: 4,
+  },
+  excusedInfo: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
   reviewerInfo: {
     fontSize: 12,
-    marginTop: 8,
+    fontWeight: '600',
   },
-  emptyBox: {
+  errorBanner: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginHorizontal: 16,
+    marginTop: 12,
+    gap: 8,
   },
-  emptyText: {
-    textAlign: 'center',
-    marginTop: 8,
-    fontSize: 13,
+  errorText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
   },
 });

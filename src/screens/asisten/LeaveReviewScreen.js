@@ -19,6 +19,7 @@ import {
   reviewLeaveRequest,
 } from '../../services/permissionService';
 import { AIBadge } from '../../components/common/AIBadge';
+import { EmptyState } from '../../components/common/EmptyState';
 
 const formatDate = (timestamp) => {
   if (!timestamp) return '-';
@@ -40,7 +41,8 @@ const getStatusLabel = (status) => {
 
 export const LeaveReviewScreen = () => {
   const { role, user, userProfile } = useAuth();
-  const { tema } = useApp();
+  const { tema, modeTema } = useApp();
+  const isDark = modeTema === 'dark';
   const router = useRouter();
 
   const [requests, setRequests] = useState([]);
@@ -58,7 +60,7 @@ export const LeaveReviewScreen = () => {
       (error) => {
         console.error('Gagal memuat pengajuan:', error);
         if (error?.code === 'permission-denied') {
-          setErrorMessage('Akses ditolak: Akun Anda belum memiliki role "asisten" di Firestore. Pastikan role "asisten" telah ditambahkan ke dokumen pengguna Anda di Firebase Console.');
+          setErrorMessage('Akses ditolak: Pastikan akun Anda memiliki role "asisten" dan sudah ditugaskan pada laboratorium terkait oleh Aslab.');
         } else {
           setErrorMessage(error?.message || 'Tidak dapat memuat daftar pengajuan izin.');
         }
@@ -119,14 +121,14 @@ export const LeaveReviewScreen = () => {
 
     const statusColor =
       item.status === 'approved'
-        ? tema.statusHadir || '#059669'
+        ? tema.statusHadir || '#0E6B47'
         : item.status === 'rejected'
           ? '#DC2626'
           : tema.statusSakit || '#D97706';
 
     const statusBackground =
       item.status === 'approved'
-        ? tema.statusHadirSurface || '#ECFDF5'
+        ? tema.statusHadirSurface || '#E6F2ED'
         : item.status === 'rejected'
           ? 'rgba(220, 38, 38, 0.12)'
           : tema.statusSakitSurface || '#FFFBEB';
@@ -282,9 +284,23 @@ export const LeaveReviewScreen = () => {
         {header}
 
         {errorMessage ? (
-          <View style={styles.errorBanner}>
-            <Ionicons name="alert-circle-outline" size={18} color="#DC2626" />
-            <Text style={styles.errorText}>{errorMessage}</Text>
+          <View
+            style={[
+              styles.errorBanner,
+              {
+                backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : 'rgba(220, 38, 38, 0.12)',
+                borderColor: isDark ? 'rgba(248, 113, 113, 0.45)' : '#DC2626',
+              },
+            ]}
+          >
+            <Ionicons
+              name="alert-circle-outline"
+              size={18}
+              color={isDark ? '#F87171' : '#DC2626'}
+            />
+            <Text style={[styles.errorText, { color: isDark ? '#FCA5A5' : '#DC2626' }]}>
+              {errorMessage}
+            </Text>
           </View>
         ) : null}
 
@@ -295,16 +311,13 @@ export const LeaveReviewScreen = () => {
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <Ionicons
-                name="document-text-outline"
-                size={34}
-                color={tema.textMuted}
+            !errorMessage ? (
+              <EmptyState
+                iconName="document-text-outline"
+                title="Belum Ada Pengajuan Izin"
+                description="Pengajuan izin dari praktikan pada laboratorium yang Anda kelola akan tampil secara real-time di sini."
               />
-              <Text style={[styles.emptyText, { color: tema.textMuted }]}>
-                Belum ada pengajuan izin yang masuk.
-              </Text>
-            </View>
+            ) : null
           }
         />
       </View>
@@ -466,8 +479,6 @@ const styles = StyleSheet.create({
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(220, 38, 38, 0.12)',
-    borderColor: '#DC2626',
     borderWidth: 1,
     borderRadius: 10,
     padding: 12,
@@ -477,17 +488,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     flex: 1,
-    color: '#DC2626',
     fontSize: 12,
-  },
-  emptyBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
-  },
-  emptyText: {
-    textAlign: 'center',
-    fontSize: 13,
-    marginTop: 8,
+    lineHeight: 17,
   },
 });

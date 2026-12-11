@@ -21,6 +21,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { BrandLogo } from '../../components/common/BrandLogo';
+import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 
 /**
@@ -30,6 +32,8 @@ import { useAuth } from '../../context/AuthContext';
  */
 const LoginScreen = ({ onNavigateToRegister }) => {
   const { login, authError, setAuthError } = useAuth();
+  const { tema, modeTema, toggleModeTema } = useApp();
+  const isDark = modeTema === 'dark';
 
   // State form
   const [email, setEmail] = useState('');
@@ -79,7 +83,7 @@ const LoginScreen = ({ onNavigateToRegister }) => {
   return (
     <SafeAreaView
       edges={['top', 'right', 'bottom', 'left']}
-      style={styles.safeArea}
+      style={[styles.safeArea, { backgroundColor: tema.canvas }]}
     >
       {/* Gunakan behavior="padding" lintas platform agar form login tidak terhalang keyboard Android/iOS */}
       <KeyboardAvoidingView
@@ -91,19 +95,59 @@ const LoginScreen = ({ onNavigateToRegister }) => {
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
         >
+          {/* Switcher Tema Terang / Gelap */}
+          <View style={styles.themeBar}>
+            <TouchableOpacity
+              onPress={toggleModeTema}
+              style={[
+                styles.themeToggleBtn,
+                { backgroundColor: tema.surface, borderColor: tema.border },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={isDark ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
+            >
+              <Ionicons
+                name={isDark ? 'sunny-outline' : 'moon-outline'}
+                size={16}
+                color={isDark ? tema.accentText : tema.accent}
+              />
+              <Text style={[styles.themeToggleText, { color: tema.textSecondary }]}>
+                {isDark ? 'Tema Gelap' : 'Tema Terang'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
           {/* Header Visual */}
           <View style={styles.headerContainer}>
-            <View style={styles.logoBadge}>
-              <Ionicons name="school" size={40} color="#047857" />
+            <View
+              style={[
+                styles.logoBadge,
+                {
+                  backgroundColor: isDark ? '#0B3B2B' : '#FFFFFF',
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : tema.border,
+                },
+              ]}
+            >
+              <BrandLogo
+                size={56}
+                mode={modeTema}
+                accessibilityLabel="Logo VERVE Presensi Praktikum"
+              />
             </View>
-            <Text style={styles.appTitle}>Presensi Praktikum</Text>
-            <Text style={styles.appSubtitle}>
-              Masuk untuk mengakses sistem presensi laboratorium
+            <Text style={[styles.appTitle, { color: tema.textPrimary }]}>Presensi Praktikum</Text>
+            <Text style={[styles.appSubtitle, { color: tema.textSecondary }]}>
+              Masuk untuk mengakses sistem presensi laboratorium VERVE
             </Text>
           </View>
 
-          {/* Kotak Form Login */}
-          <View style={styles.cardContainer}>
+          {/* Kotak Form Login (Bento Card) */}
+          <View
+            style={[
+              styles.cardContainer,
+              { backgroundColor: tema.surface, borderColor: tema.border },
+              tema.cardShadow,
+            ]}
+          >
             {/* Banner Pesan Error */}
             {displayedError ? (
               <View style={styles.errorBanner}>
@@ -114,18 +158,23 @@ const LoginScreen = ({ onNavigateToRegister }) => {
 
             {/* Input Email */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Alamat Email</Text>
-              <View style={styles.inputWrapper}>
+              <Text style={[styles.inputLabel, { color: tema.textPrimary }]}>Alamat Email</Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: tema.surfaceRaised, borderColor: tema.border },
+                ]}
+              >
                 <Ionicons
                   name="mail-outline"
                   size={20}
-                  color="#71717A"
+                  color={tema.textMuted}
                   style={styles.inputIcon}
                 />
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, { color: tema.textPrimary }]}
                   placeholder="contoh: nama@students.undip.ac.id"
-                  placeholderTextColor="#A1A1AA"
+                  placeholderTextColor={tema.textMuted}
                   value={email}
                   onChangeText={(text) => {
                     setEmail(text);
@@ -142,18 +191,23 @@ const LoginScreen = ({ onNavigateToRegister }) => {
 
             {/* Input Password */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Kata Sandi</Text>
-              <View style={styles.inputWrapper}>
+              <Text style={[styles.inputLabel, { color: tema.textPrimary }]}>Kata Sandi</Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: tema.surfaceRaised, borderColor: tema.border },
+                ]}
+              >
                 <Ionicons
                   name="lock-closed-outline"
                   size={20}
-                  color="#71717A"
+                  color={tema.textMuted}
                   style={styles.inputIcon}
                 />
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, { color: tema.textPrimary }]}
                   placeholder="Masukkan kata sandi"
-                  placeholderTextColor="#A1A1AA"
+                  placeholderTextColor={tema.textMuted}
                   value={password}
                   onChangeText={(text) => {
                     setPassword(text);
@@ -172,7 +226,7 @@ const LoginScreen = ({ onNavigateToRegister }) => {
                   <Ionicons
                     name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                     size={20}
-                    color="#71717A"
+                    color={tema.textMuted}
                   />
                 </TouchableOpacity>
               </View>
@@ -180,7 +234,7 @@ const LoginScreen = ({ onNavigateToRegister }) => {
 
             {/* Tombol Aksi Masuk */}
             <TouchableOpacity
-              style={[styles.primaryButton, loading && styles.buttonDisabled]}
+              style={[styles.primaryButton, { backgroundColor: tema.accent }, loading && styles.buttonDisabled]}
               onPress={handleLogin}
               disabled={loading}
               activeOpacity={0.8}
@@ -198,13 +252,15 @@ const LoginScreen = ({ onNavigateToRegister }) => {
 
           {/* Footer Navigasi ke Register */}
           <View style={styles.footerContainer}>
-            <Text style={styles.footerText}>Belum memiliki akun praktikum?</Text>
+            <Text style={[styles.footerText, { color: tema.textSecondary }]}>Belum memiliki akun praktikum?</Text>
             <TouchableOpacity
               onPress={onNavigateToRegister}
               disabled={loading}
               style={styles.registerLink}
             >
-              <Text style={styles.registerLinkText}>Daftar Sekarang</Text>
+              <Text style={[styles.registerLinkText, { color: isDark ? tema.accentText : tema.accent }]}>
+                Daftar Sekarang
+              </Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -224,48 +280,55 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+  },
+  themeBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 12,
+  },
+  themeToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  themeToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   headerContainer: {
     alignItems: 'center',
-    marginBottom: 28,
+    marginBottom: 24,
   },
   logoBadge: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#ECFDF5',
+    width: 84,
+    height: 84,
+    borderRadius: 24,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
-    borderWidth: 1.5,
-    borderColor: '#A7F3D0',
+    borderWidth: 1,
   },
   appTitle: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '800',
-    color: '#18181B',
     marginBottom: 6,
     letterSpacing: -0.5,
   },
   appSubtitle: {
-    fontSize: 14,
-    color: '#52525B',
+    fontSize: 13,
     textAlign: 'center',
     paddingHorizontal: 16,
   },
   cardContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 24,
+    borderRadius: 20,
+    padding: 20,
     borderWidth: 1,
-    borderColor: '#E4E4E7',
-    shadowColor: '#18181B',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -317,7 +380,7 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   primaryButton: {
-    backgroundColor: '#047857',
+    backgroundColor: '#0E6B47',
     borderRadius: 12,
     height: 50,
     justifyContent: 'center',
@@ -354,7 +417,7 @@ const styles = StyleSheet.create({
   registerLinkText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#047857',
+    color: '#0E6B47',
   },
 });
 
