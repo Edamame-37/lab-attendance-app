@@ -14,7 +14,7 @@
 
 - **Repositori GitHub:** [https://github.com/Edamame-37/lab-attendance-app](https://github.com/Edamame-37/lab-attendance-app)
 - **Tautan Demo / File APK:** Belum dicantumkan pada repository.
-- **Dokumentasi API (Postman/Swagger — Opsional):** Belum tersedia. Kontrak API utama didokumentasikan pada Bagian 3.
+- **Dokumentasi API (Postman):** [VERVE API Postman Collection](https://github.com/Edamame-37/lab-attendance-app/blob/main/postman/VERVE_API.postman_collection.json) — gunakan bersama [environment template](https://github.com/Edamame-37/lab-attendance-app/blob/main/postman/VERVE_Development.postman_environment.json) dan [petunjuk penggunaan](https://github.com/Edamame-37/lab-attendance-app/blob/main/postman/README.md).
 
 ### 1.2 Matriks Pembagian Tugas & Beban Kerja
 
@@ -149,7 +149,14 @@ Authorization: Bearer <firebase_id_token>
 Content-Type: application/json
 ```
 
-Semua ID, URL, dan data pengguna berikut merupakan contoh tersanitasi yang diturunkan dari kontrak source code. Sebelum pengumpulan final, contoh ini perlu diganti atau dilengkapi dengan salinan response aktual dari Postman/log console pada environment pengujian.
+Collection yang dapat langsung diimpor tersedia pada [postman/VERVE_API.postman_collection.json](https://github.com/Edamame-37/lab-attendance-app/blob/main/postman/VERVE_API.postman_collection.json). Template variabelnya tersedia pada [postman/VERVE_Development.postman_environment.json](https://github.com/Edamame-37/lab-attendance-app/blob/main/postman/VERVE_Development.postman_environment.json). Collection menyediakan login Firebase otomatis, penyimpanan ID Token pada environment aktif, request untuk seluruh endpoint backend, test status/struktur response, dan peringatan pada request yang mengubah data.
+
+| **Role Pengujian** | **Email Akun Uji** | **Folder Collection** |
+|---|---|---|
+| Praktikan | `testpraktikan@gmail.com` | `01 - Autentikasi Firebase` dan `02 - Praktikan` |
+| Asprak / Aslab | `testasprak@gmail.com` | `01 - Autentikasi Firebase` dan `03 - Asprak / Aslab` |
+
+Password, Firebase ID Token, API key, dan callback token tidak disimpan dalam repository. Nilainya harus diisi sebagai current value pada environment Postman lokal. Semua ID, URL transaksi, dan data pengguna dalam contoh response berikut tetap disanitasi dan diturunkan dari kontrak source code; response runtime dapat disimpan melalui fitur **Save Response** setelah collection dijalankan pada environment pengujian.
 
 ### 3.1 Autentikasi Pengguna — Firebase Authentication SDK
 
