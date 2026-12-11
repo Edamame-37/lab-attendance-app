@@ -18,7 +18,9 @@ const isTimeoutError = (error) =>
 
 const isNetworkError = (error) =>
   error instanceof TypeError ||
-  /network request failed|failed to fetch/i.test(String(error?.message || ''));
+  /network request failed|failed to fetch|fetch failed|connectexception|failed to connect/i.test(
+    String(error?.message || '')
+  );
 
 /** BACKEND HIT: Mengirim request terautentikasi ke payment backend dengan batas waktu. */
 async function paymentRequest(endpoint, options = {}) {
