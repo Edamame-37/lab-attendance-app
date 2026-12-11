@@ -83,7 +83,7 @@ export const RekapPresensiView: React.FC = () => {
           return currentId;
         }
         const openSession = scopedSessions.find(
-          (session) => session.status === 'open' || session.statusSesi === 'DIBUKA',
+          (session) => resolveSessionStatus(session) === 'DIBUKA',
         );
         return openSession?.id || scopedSessions[0]?.id || '';
       });
@@ -181,6 +181,7 @@ export const RekapPresensiView: React.FC = () => {
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected }}
               onPress={() => {
+                if (session.id === selectedSessionId) return;
                 setLoadingAttendances(true);
                 setSelectedSessionId(session.id);
               }}
