@@ -85,6 +85,10 @@ function RootNavigator(): React.JSX.Element {
               options={{ title: 'Lokasi Laboratorium', headerShown: false }}
             />
             <Stack.Screen
+              name="kelas"
+              options={{ title: 'Kelola Kelas', headerShown: false }}
+            />
+            <Stack.Screen
               name="bulk-insert"
               options={{ title: 'Bulk Insert Laboratorium', headerShown: false }}
             />

@@ -134,6 +134,19 @@ describe('session and laboratory connection', () => {
 
     // Asprak 1 hanya melihat s-p1 (tidak melihat s-p2 milik Asprak 2 atau s-empty)
     expect(filterSessionsForAsprak(sessions, labs, 'asprak-1').map((s) => s.id)).toEqual(['s-p1']);
+    // Sesi bersama (asistenId kosong + peserta terassign) pada lab binaan tampil bagi seluruh Asprak di lab tersebut
+    const withShared = [
+      ...sessions,
+      { id: 's-shared', labId: 'lab-b', asistenId: '', daftarPesertaIds: ['mhs-1', 'mhs-2'] },
+    ];
+    expect(filterSessionsForAsprak(withShared, labs, 'asprak-1').map((s) => s.id)).toEqual([
+      's-p1',
+      's-shared',
+    ]);
+    expect(filterSessionsForAsprak(withShared, labs, 'asprak-2').map((s) => s.id)).toEqual([
+      's-p2',
+      's-shared',
+    ]);
     // Praktikan 1 hanya melihat s-p1
     expect(
       filterSessionsForUser(sessions, { role: 'praktikan', uid: 'mhs-1', userClass: 'A' }).map((s) => s.id)

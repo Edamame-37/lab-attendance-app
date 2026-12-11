@@ -100,7 +100,7 @@ Proteksi diterapkan berlapis melalui `Stack.Protected` dan `Tabs.Protected`:
 | Publik | `/login`, `/register` |
 | Semua akun aktif | `/(tabs)`, `/peta-lab` |
 | Asisten | `/sesi`, `/review-izin`, tab Rekap |
-| Aslab | `/dashboard-aslab`, `/lokasi-lab`, `/bulk-insert`, `/transfer-lab`, tab Rekap |
+| Aslab | `/dashboard-aslab`, `/lokasi-lab`, `/kelas`, `/bulk-insert`, `/transfer-lab`, tab Rekap |
 | Praktikan | `/presensi-lokasi`, `/pengajuan-izin`, `/status-izin`, tab Presensi |
 
 Perubahan role aktif menyebabkan route yang tidak lagi berhak diakses dilepas dari navigator dan pengguna dikembalikan ke dashboard.
@@ -110,16 +110,28 @@ Perubahan role aktif menyebabkan route yang tidak lagi berhak diakses dilepas da
 - Presensi menggunakan ID deterministik `${sessionId}_${uid}` sehingga satu akun hanya dapat presensi sekali per sesi.
 - Pengajuan izin menggunakan ID deterministik yang sama sehingga satu akun hanya dapat membuat satu pengajuan per sesi.
 - Nama, NIM, kelas, dan UID pada presensi/izin diverifikasi terhadap profil server, bukan dipercaya dari input UI.
+- Sesi baru menyimpan `classId` yang merujuk dokumen `classes` aktif serta kode `kelas` untuk kompatibilitas query lama.
 - Presensi hanya diterima backend untuk sesi terbuka, assignment yang sesuai, lab aktif, lokasi maksimal berumur satu menit, akurasi maksimal 50 meter, bukan lokasi simulasi yang terdeteksi, dan jarak dalam radius lab.
 - Attendance hadir dan fine tidak dapat dibuat langsung oleh client; keduanya ditulis atomik oleh Firebase Admin.
 - Hanya asisten pemilik sesi yang dapat mengubah atau menghapus sesi tersebut.
 - Keputusan izin menyimpan nama dan UID reviewer; pengajuan yang sudah diputuskan tidak dapat diproses ulang.
+
+## Rekonsiliasi Ketidakhadiran Otomatis (Backend)
+
+Selain fallback idempoten di aplikasi klien, backend menjalankan rekonsiliasi otoritatif via Firebase Admin SDK (`backend/src/attendanceReconciliation.js`) saat startup dan setiap interval periodik (`ATTENDANCE_RECONCILIATION_ENABLED=true`, default `ATTENDANCE_RECONCILIATION_INTERVAL_MS=60000`):
+
+1. Memindai koleksi `sessions` pada lookback 7 hari terakhir yang telah melewati `jadwalSelesaiAt`.
+2. Memeriksa setiap peserta aktif (`praktikan`) dalam `daftarPesertaIds` / `daftarPeserta` melalui transaksi Firestore per dokumen `${sessionId}_${studentId}`.
+3. Melewati peserta yang sudah memiliki dokumen `attendances` atau dokumen `leave_requests` berstatus `approved`.
+4. Membuat dokumen `attendances/{sessionId}_{studentId}` dengan status `TIDAK_HADIR` (`attendancePunctuality: "ABSENT"`, `recordedBy: "system_auto_close"`) secara atomik sehingga aman terhadap race condition saat presensi masuk bersamaan dengan penutupan sesi.
+5. Menutup sesi menjadi `status: "closed"`, `statusSesi: "SELESAI"`, dan mengisi `autoClosedAt` apabila belum berstatus `SELESAI`.
 
 ## Provisioning dan Migrasi
 
 1. Jalankan `npm run migrate:user-roles` untuk dry-run profil lama.
 2. Tinjau profil tanpa role valid secara manual.
 3. Jalankan `npm run migrate:user-roles -- --apply` menggunakan kredensial administratif.
+4. Jalankan `npm run migrate:classes` untuk meninjau kelas/sesi lama, lalu `npm run migrate:classes:apply` setelah hasil dry-run disetujui.
 4. Pastikan akun asisten memiliki `roles` yang memuat `asisten` dan `accountStatus: "active"`.
 5. Deploy Rules dan indexes setelah migrasi data tervalidasi.
 

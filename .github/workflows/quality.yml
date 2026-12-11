@@ -20,4 +20,6 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npx expo install --check
+      - run: npm run validate:config
+      - run: npm run audit:production
       - run: npm run validate:ci

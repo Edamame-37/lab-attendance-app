@@ -1,5 +1,14 @@
 # Production Acceptance Checklist
 
+## Automated Gate
+
+- [ ] `npm run validate:config` lulus.
+- [ ] `npm run lint` dan `npx tsc --noEmit` lulus.
+- [ ] `npm run test:unit` dan `npm run test:rules` lulus.
+- [ ] `npx expo install --check` dan `npx expo-doctor` lulus.
+- [ ] `npm run audit:production` tidak menemukan high/critical vulnerability.
+- [ ] `npm run validate:production` lulus setelah environment lengkap.
+
 ## Environment
 
 - [ ] JDK 21 aktif dan `npm run test:rules` lulus.
@@ -7,6 +16,7 @@
 - [ ] Backend menggunakan Firebase Admin credential terpisah.
 - [ ] Xendit Test Mode, callback token, dan webhook HTTPS telah dikonfigurasi.
 - [ ] `EXPO_PUBLIC_BACKEND_API_URL` dapat diakses perangkat fisik.
+- [ ] Environment EAS `development`, `preview`, dan `production` berisi konfigurasi yang sesuai.
 
 ## Role dan Data
 
@@ -14,6 +24,7 @@
 - [ ] Pergantian role hanya menawarkan role dari profil Firestore.
 - [ ] Aslab dapat import dan transfer akun existing; akun tidak dikenal ditolak.
 - [ ] Asprak hanya melihat dan mengelola lab/sesi assignment-nya.
+- [ ] Aslab dapat membuat/nonaktifkan kelas; sesi baru hanya menggunakan kelas aktif.
 
 ## Presensi dan Izin
 

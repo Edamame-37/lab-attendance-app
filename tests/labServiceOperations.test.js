@@ -2,16 +2,12 @@ const mockBatch = {
   set: jest.fn(),
   commit: jest.fn(async () => undefined),
 };
-const mockTransaction = {
-  get: jest.fn(),
-  update: jest.fn(),
-};
 const mockWriteBatch = jest.fn(() => mockBatch);
-const mockRunTransaction = jest.fn(async (_db, callback) => callback(mockTransaction));
+const mockBackendRequest = jest.fn(async () => ({ success: true }));
 
 jest.mock('../src/config/firebase', () => ({ db: { name: 'mock-db' } }));
 jest.mock('../src/services/backendApi', () => ({
-  backendRequest: jest.fn(async () => ({ success: true })),
+  backendRequest: (...args) => mockBackendRequest(...args),
 }));
 
 jest.mock('firebase/firestore', () => ({
@@ -33,7 +29,6 @@ jest.mock('firebase/firestore', () => ({
   getDocs: jest.fn(),
   onSnapshot: jest.fn(),
   query: jest.fn(),
-  runTransaction: (...args) => mockRunTransaction(...args),
   serverTimestamp: jest.fn(() => ({ __serverTimestamp: true })),
   updateDoc: jest.fn(),
   where: jest.fn(),
@@ -41,13 +36,12 @@ jest.mock('firebase/firestore', () => ({
 }));
 
 import {
-  bulkAssignStudentsToLabDirectLegacy,
+  bulkAssignAspraksToLab,
+  bulkAssignStudentsToLab,
   bulkCreateLabsByCourse,
-  transferAsprakBetweenLabsDirectLegacy,
-  transferStudentBetweenLabsDirectLegacy,
+  transferAsprakBetweenLabs,
+  transferStudentBetweenLabs,
 } from '../src/services/labService';
-
-const snapshot = (data) => ({ exists: () => true, data: () => data });
 
 describe('labService Firestore operations', () => {
   beforeEach(() => {
@@ -86,88 +80,43 @@ describe('labService Firestore operations', () => {
     expect(result).toMatchObject({ success: true, count: 1 });
   });
 
-  test('assigns and deduplicates students inside a transaction', async () => {
-    mockTransaction.get.mockResolvedValue(snapshot({
-      studentMembers: [{ uid: 'student-1', nomorInduk: '2401', nama: 'Nama Lama', kelas: 'TI-3A' }],
-    }));
-
-    const result = await bulkAssignStudentsToLabDirectLegacy({
+  test('routes student and Asprak assignment through the authenticated backend', async () => {
+    await bulkAssignStudentsToLab({
       labId: 'lab-a',
-      userId: 'aslab-1',
-      students: [{ uid: 'student-1', nomorInduk: '2401', nama: 'Nama Baru', kelas: 'TI-3A' }],
+      students: [{ uid: 'student-1' }],
     });
-
-    expect(mockRunTransaction).toHaveBeenCalledTimes(1);
-    expect(mockTransaction.update).toHaveBeenCalledWith(
-      expect.objectContaining({ path: 'labs/lab-a' }),
-      expect.objectContaining({
-        studentIds: ['student-1'],
-        studentMembers: [expect.objectContaining({ nama: 'Nama Baru' })],
-        updatedBy: 'aslab-1',
-      }),
+    await bulkAssignAspraksToLab({
+      labId: 'lab-a',
+      aspraks: [{ uid: 'asprak-1' }],
+    });
+    expect(mockBackendRequest).toHaveBeenNthCalledWith(
+      1,
+      '/api/labs/lab-a/members/assign',
+      expect.objectContaining({ body: JSON.stringify({ memberType: 'students', members: [{ uid: 'student-1' }] }) }),
     );
-    expect(result).toMatchObject({ success: true, count: 1 });
+    expect(mockBackendRequest).toHaveBeenNthCalledWith(
+      2,
+      '/api/labs/lab-a/members/assign',
+      expect.objectContaining({ body: JSON.stringify({ memberType: 'asprak', members: [{ uid: 'asprak-1' }] }) }),
+    );
   });
 
-  test('moves a student atomically without writing session data', async () => {
-    mockTransaction.get.mockImplementation(async (reference) => {
-      if (reference.path === 'labs/source') {
-        return snapshot({
-          studentMembers: [{ uid: 'student-1', nomorInduk: '2401', nama: 'Praktikan', kelas: 'TI-3A' }],
-        });
-      }
-      return snapshot({ studentMembers: [] });
-    });
-
-    await transferStudentBetweenLabsDirectLegacy({
+  test('routes student and staff transfers through the authenticated backend', async () => {
+    await transferStudentBetweenLabs({
       fromLabId: 'source',
       toLabId: 'target',
       studentIdentifier: 'student-1',
-      userId: 'aslab-1',
     });
-
-    expect(mockTransaction.update).toHaveBeenCalledTimes(2);
-    expect(mockTransaction.update.mock.calls.map(([reference]) => reference.path))
-      .toEqual(['labs/source', 'labs/target']);
-    expect(mockTransaction.update.mock.calls[0][1]).toMatchObject({ studentIds: [], studentMembers: [] });
-    expect(mockTransaction.update.mock.calls[1][1]).toMatchObject({
-      studentIds: ['student-1'],
-      studentMembers: [expect.objectContaining({ nomorInduk: '2401' })],
-    });
-  });
-
-  test('moves an Aslab only when the destination has no different owner', async () => {
-    mockTransaction.get.mockImplementation(async (reference) => (
-      reference.path === 'labs/source'
-        ? snapshot({ aslabId: 'aslab-1', asprakMembers: [] })
-        : snapshot({ aslabId: '', asprakMembers: [] })
-    ));
-
-    const result = await transferAsprakBetweenLabsDirectLegacy({
+    await transferAsprakBetweenLabs({
       fromLabId: 'source',
       toLabId: 'target',
-      asprakIdentifier: 'aslab-1',
-      userId: 'aslab-1',
+      asprakIdentifier: 'asprak-1',
     });
-
-    expect(result).toMatchObject({ success: true, memberType: 'aslab' });
-    expect(mockTransaction.update.mock.calls[0][1]).toMatchObject({ aslabId: '' });
-    expect(mockTransaction.update.mock.calls[1][1]).toMatchObject({ aslabId: 'aslab-1' });
-  });
-
-  test('rejects an Aslab transfer that would overwrite the destination owner', async () => {
-    mockTransaction.get.mockImplementation(async (reference) => (
-      reference.path === 'labs/source'
-        ? snapshot({ aslabId: 'aslab-1', asprakMembers: [] })
-        : snapshot({ aslabId: 'aslab-2', asprakMembers: [] })
-    ));
-
-    await expect(transferAsprakBetweenLabsDirectLegacy({
-      fromLabId: 'source',
-      toLabId: 'target',
-      asprakIdentifier: 'aslab-1',
-      userId: 'aslab-1',
-    })).rejects.toThrow('sudah memiliki Aslab');
-    expect(mockTransaction.update).not.toHaveBeenCalled();
+    expect(mockBackendRequest).toHaveBeenNthCalledWith(1, '/api/labs/members/transfer', expect.objectContaining({
+      body: JSON.stringify({ fromLabId: 'source', toLabId: 'target', memberIdentifier: 'student-1', memberType: 'students' }),
+    }));
+    expect(mockBackendRequest).toHaveBeenNthCalledWith(2, '/api/labs/members/transfer', expect.objectContaining({
+      body: JSON.stringify({ fromLabId: 'source', toLabId: 'target', memberIdentifier: 'asprak-1', memberType: 'staff' }),
+    }));
   });
 });

@@ -60,10 +60,15 @@
     "test:rules": "npx firebase-tools@14.22.0 emulators:exec --only firestore \"jest --config jest.rules.config.js --runInBand\"",
     "validate": "npm run lint && npx tsc --noEmit && npm test",
     "validate:ci": "npm run lint && npx tsc --noEmit && npm run test:unit && npm run test:security",
+    "validate:production": "node scripts/check-production-readiness.mjs",
+    "validate:config": "node scripts/check-production-readiness.mjs --config-only",
+    "audit:production": "npm audit --omit=dev --audit-level=high",
     "audit:session-labs": "node scripts/audit-session-labs.mjs",
     "migrate:user-roles": "node scripts/migrate-user-roles.mjs",
     "migrate:leave-lab-ids": "node scripts/backfill-leave-lab-ids.mjs",
     "migrate:leave-lab-ids:apply": "node scripts/backfill-leave-lab-ids.mjs --apply",
+    "migrate:classes": "node scripts/backfill-classes-and-session-links.mjs",
+    "migrate:classes:apply": "node scripts/backfill-classes-and-session-links.mjs --apply",
     "seed:all": "node seeder/seed-all.mjs",
     "seed:users": "node seeder/seed-users.mjs",
     "seed:labs": "node seeder/seed-labs.mjs",
@@ -77,7 +82,11 @@
     "seed:assign-practicums": "node seeder/assign-random-practicums.mjs",
     "seed:assign-practicums:dry-run": "node seeder/assign-random-practicums.mjs --dry-run",
     "seed:assign-practicums:prune": "node seeder/assign-random-practicums.mjs --prune-unassigned",
-    "seed:assign-practicums:dry-run:prune": "node seeder/assign-random-practicums.mjs --dry-run --prune-unassigned"
+    "seed:assign-practicums:dry-run:prune": "node seeder/assign-random-practicums.mjs --dry-run --prune-unassigned",
+    "seed:weekly-attendances": "node seeder/seed-weekly-attendances.mjs",
+    "seed:weekly-attendances:apply": "node seeder/seed-weekly-attendances.mjs --apply",
+    "seed:replacement": "node seeder/seed-replacement-session.mjs",
+    "seed:replacement:apply": "node seeder/seed-replacement-session.mjs --apply"
   },
   "overrides": {
     "@firebase/firestore": {

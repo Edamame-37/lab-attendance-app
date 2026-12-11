@@ -80,7 +80,7 @@ Status pada tabel menunjukkan cakupan implementasi fitur, bukan hasil acceptance
 | Kode SRS | Fitur | Peran | Implementasi | Status | Berkas Utama |
 |---|---|---|---|---|---|
 | FT-01 | Autentikasi pengguna | Praktikan, Asisten | Registrasi praktikan, login, logout, persistence sesi, dan profil Firestore. | Tersedia | `src/services/authService.js`, `src/context/AuthContext.js` |
-| FT-02 | Pengelolaan sesi | Asisten | CRUD sesi, pemilihan laboratorium, serta kontrol buka/tutup sesi. Domain kelas terpisah belum lengkap. | Parsial | `src/screens/asisten/SessionManagementScreen.tsx`, `src/services/firestoreService.js` |
+| FT-02 | Pengelolaan sesi dan kelas | Asisten, Aslab | CRUD sesi memakai referensi kelas aktif; Aslab mengelola domain kelas dan migrasi menghubungkan sesi lama. | Tersedia | `src/screens/asisten/SessionManagementScreen.tsx`, `src/screens/aslab/ClassManagementScreen.js`, `src/services/classService.js` |
 | FT-03 | Presensi satu kali | Praktikan | Backend memverifikasi identitas, assignment, sesi, dan ID deterministik `${sessionId}_${studentId}` sebelum menulis presensi. | Tersedia | `backend/src/attendanceValidation.js`, `src/services/firestoreService.js` |
 | FT-04 | Sinkronisasi real-time | Praktikan, Asisten | Listener Firestore untuk sesi, presensi pengguna, dan rekap sesi. | Tersedia | `src/hooks/useAttendance.js`, `src/services/firestoreService.js` |
 | FT-05 | Pengajuan izin | Praktikan | Memilih sesi aktif, mengisi alasan, dan menyimpan pengajuan berstatus `pending`. | Tersedia | `src/screens/praktikan/LeaveRequestScreen.js`, `src/services/permissionService.js` |
@@ -292,6 +292,8 @@ Sebelum men-deploy Rules terbaru ke database lama, lengkapi `labId` pada pengaju
 ```bash
 npm run migrate:leave-lab-ids
 npm run migrate:leave-lab-ids:apply
+npm run migrate:classes
+npm run migrate:classes:apply
 ```
 
 Perintah pengembangan lain:
@@ -312,11 +314,15 @@ Jalankan quality gate sebelum membuat commit atau build:
 ```bash
 npm run validate
 npm run test:rules       # Memerlukan JDK 21
+npm run validate:config
+npm run validate:production  # Memerlukan seluruh environment production
+npm run audit:production
 npx expo-doctor
 npx expo install --check
 ```
 
 `npm run validate` menjalankan lint, TypeScript typecheck, dan test Jest secara berurutan.
+Catatan dependency transitive dan kebijakan audit tersedia di [docs/SECURITY_NOTES.md](./docs/SECURITY_NOTES.md).
 
 Perintah individual:
 
